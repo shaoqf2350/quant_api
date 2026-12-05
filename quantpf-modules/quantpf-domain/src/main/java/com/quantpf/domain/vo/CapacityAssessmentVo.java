@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.CapacityAssessment;
 import lombok.Data;
 
 import java.io.Serial;
@@ -12,6 +14,7 @@ import java.time.LocalDateTime;
  * 容量评估视图对象（§15）。
  */
 @Data
+@AutoMapper(target = CapacityAssessment.class)
 public class CapacityAssessmentVo implements Serializable {
 
     @Serial

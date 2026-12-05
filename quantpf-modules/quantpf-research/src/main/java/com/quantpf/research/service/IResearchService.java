@@ -70,4 +70,9 @@ public interface IResearchService {
      * @param pageQuery 分页参数
      */
     PageResult<ResearchMaterialVo> queryMaterialPage(String keyword, PageQuery pageQuery);
+
+    ResearchMaterialVo queryMaterialById(Long pkId);
+
+    PageResult<ResearchMaterialVo> queryMaterialPage(String keyword, java.time.LocalDateTime start,
+        java.time.LocalDateTime end, PageQuery pageQuery);
 }

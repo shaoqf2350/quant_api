@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.InstrumentCalendarBinding;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 标的/日历绑定视图对象（§12.3.4）。
  */
 @Data
+@AutoMapper(target = InstrumentCalendarBinding.class)
 public class InstrumentCalendarBindingVo implements Serializable {
 
     @Serial

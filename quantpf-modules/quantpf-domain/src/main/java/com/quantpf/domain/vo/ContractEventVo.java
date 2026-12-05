@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.ContractEvent;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 期货合约事件视图对象（§13.2）。
  */
 @Data
+@AutoMapper(target = ContractEvent.class)
 public class ContractEventVo implements Serializable {
 
     @Serial

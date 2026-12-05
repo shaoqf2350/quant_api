@@ -46,4 +46,9 @@ public class ResearchMaterialVo implements Serializable {
 
     /** 授权状态 */
     private String authorizationStatus;
+    private LocalDateTime availableAt;
+    private String contentHash;
+    private String rawContentReference;
+    /** Populated only on an authorized detail request, never on list results. */
+    private String rawContent;
 }

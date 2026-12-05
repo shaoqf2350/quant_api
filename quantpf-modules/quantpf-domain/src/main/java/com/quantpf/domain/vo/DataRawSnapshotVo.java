@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.DataRawSnapshot;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 原始数据快照视图对象（§7）。
  */
 @Data
+@AutoMapper(target = DataRawSnapshot.class)
 public class DataRawSnapshotVo implements Serializable {
 
     @Serial

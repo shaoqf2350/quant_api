@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.CalendarDay;
 import lombok.Data;
 
 import java.io.Serial;
@@ -11,6 +13,7 @@ import java.time.LocalDateTime;
  * 交易日记录视图对象（§12.3.2）。
  */
 @Data
+@AutoMapper(target = CalendarDay.class)
 public class CalendarDayVo implements Serializable {
 
     @Serial

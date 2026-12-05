@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.MarketBar;
 import lombok.Data;
 
 import java.io.Serial;
@@ -11,6 +13,7 @@ import java.time.LocalDateTime;
  * K 线行情视图对象（§14）。
  */
 @Data
+@AutoMapper(target = MarketBar.class)
 public class MarketBarVo implements Serializable {
 
     @Serial

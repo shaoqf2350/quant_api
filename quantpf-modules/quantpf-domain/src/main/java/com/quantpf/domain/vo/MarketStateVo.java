@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.MarketState;
 import lombok.Data;
 
 import java.io.Serial;
@@ -11,6 +13,7 @@ import java.time.LocalDateTime;
  * 市场状态视图对象（§14.4）。
  */
 @Data
+@AutoMapper(target = MarketState.class)
 public class MarketStateVo implements Serializable {
 
     @Serial

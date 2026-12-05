@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.InstrumentEntity;
 import lombok.Data;
 
 import java.io.Serial;
@@ -12,6 +14,7 @@ import java.time.LocalDateTime;
  * 标的台账视图对象（§11）。
  */
 @Data
+@AutoMapper(target = InstrumentEntity.class)
 public class InstrumentVo implements Serializable {
 
     @Serial

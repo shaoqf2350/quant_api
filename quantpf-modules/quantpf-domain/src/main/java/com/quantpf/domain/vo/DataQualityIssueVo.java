@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.DataQualityIssue;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 数据质量问题视图对象（§9，含状态中文描述）。
  */
 @Data
+@AutoMapper(target = DataQualityIssue.class)
 public class DataQualityIssueVo implements Serializable {
 
     @Serial

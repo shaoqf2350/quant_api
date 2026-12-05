@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.MarketDataReadiness;
 import lombok.Data;
 
 import java.io.Serial;
@@ -11,6 +13,7 @@ import java.time.LocalDateTime;
  * 日线数据就绪状态视图对象（§12.3.5）。
  */
 @Data
+@AutoMapper(target = MarketDataReadiness.class)
 public class MarketDataReadinessVo implements Serializable {
 
     @Serial

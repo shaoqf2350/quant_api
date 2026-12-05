@@ -12,6 +12,7 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.web.filter.RepeatedlyRequestWrapper;
 import org.springframework.http.MediaType;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -47,6 +48,15 @@ public class PlusWebInvokeTimeInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
         String url = request.getMethod() + " " + request.getRequestURI();
+        if (handler instanceof HandlerMethod method
+            && (method.hasMethodAnnotation(SuppressRequestParameterLog.class)
+                || method.getBeanType().isAnnotationPresent(SuppressRequestParameterLog.class))) {
+            log.info("[PLUS]开始请求 => URL[{}],参数类型[omitted; audited by the domain service]", url);
+            StopWatch watch = new StopWatch();
+            KEY_CACHE.set(watch);
+            watch.start();
+            return true;
+        }
         // 打印请求参数
         if (isJsonRequest(request)) {
             String jsonParam = "";

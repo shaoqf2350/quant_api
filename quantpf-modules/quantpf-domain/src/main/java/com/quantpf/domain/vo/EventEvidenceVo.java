@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.EventEvidence;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 事件证据视图对象（§19.1）。
  */
 @Data
+@AutoMapper(target = EventEvidence.class)
 public class EventEvidenceVo implements Serializable {
 
     @Serial

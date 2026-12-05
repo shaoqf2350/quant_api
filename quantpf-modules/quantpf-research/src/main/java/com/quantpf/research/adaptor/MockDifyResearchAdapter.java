@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
+@org.springframework.context.annotation.Profile("research-mock-test")
 public class MockDifyResearchAdapter implements IDifyResearchAdapter {
 
     @Override

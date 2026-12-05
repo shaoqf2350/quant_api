@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.CorporateAction;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 公司行为视图对象（§13.1）。
  */
 @Data
+@AutoMapper(target = CorporateAction.class)
 public class CorporateActionVo implements Serializable {
 
     @Serial

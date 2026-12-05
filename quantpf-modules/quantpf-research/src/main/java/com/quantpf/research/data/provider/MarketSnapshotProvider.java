@@ -1,0 +1,104 @@
+package com.quantpf.research.data.provider;
+
+import com.quantpf.research.data.spi.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * D2 market.snapshot：读 quantpf_market_snapshot，点时过滤 COALESCE(available_at, created_at) <= asOf。
+ */
+@Component
+public class MarketSnapshotProvider implements AgentDatasetProvider {
+
+    private final JdbcTemplate jdbc;
+
+    /** 兼容反射实例化测试；生产用下方注入构造器。 */
+    public MarketSnapshotProvider() {
+        this.jdbc = null;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MarketSnapshotProvider(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public String datasetName() {
+        return "market.snapshot";
+    }
+
+    @Override
+    public String datasetRef() {
+        return "D2";
+    }
+
+    @Override
+    public Set<String> supportedMarkets() {
+        return Set.of("a_share");
+    }
+
+    @Override
+    public ReadinessProbe probe(ProbeContext context) {
+        try {
+            String asOf = context == null || context.analysisDate() == null || context.analysisDate().isBlank()
+                ? "9999-12-31 23:59:59" : context.analysisDate() + " 23:59:59";
+            List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT 1 FROM quantpf_market_snapshot
+                WHERE COALESCE(available_at,create_time)<=? LIMIT 1
+                """, asOf);
+            return rows.isEmpty() ? ReadinessProbe.notReady("本地快照表无可用数据")
+                : ReadinessProbe.ready(null, null, null, null);
+        } catch (RuntimeException ex) {
+            return ReadinessProbe.notReady("快照探针失败：" + ex.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public ProviderSlice load(AgentDataRequest request) {
+        List<Map<String, Object>> instruments = jdbc.queryForList("""
+            SELECT pk_id FROM quantpf_instrument WHERE instrument_code=? AND status='ACTIVE' LIMIT 1
+            """, request.symbol());
+        if (instruments.isEmpty()) {
+            throw new DatasetNotReadyException("market.snapshot", "本地无该标的：" + request.symbol());
+        }
+        String asOf = request.asOf() == null ? "9999-12-31 23:59:59" : request.asOf().replace('T', ' ')
+            .replace("Z", "");
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT last_price,change_pct,open_price,high_price,low_price,close_price,volume,amount,turnover_rate,
+                   volume_ratio,trade_date,data_time
+            FROM quantpf_market_snapshot
+            WHERE instrument_id=? AND COALESCE(available_at,create_time)<=?
+            ORDER BY COALESCE(available_at,create_time) DESC LIMIT 1
+            """, instruments.getFirst().get("pk_id"), asOf);
+        if (rows.isEmpty()) {
+            throw new DatasetNotReadyException("market.snapshot", "本地无该标的快照：" + request.symbol());
+        }
+        Map<String, Object> row = rows.getFirst();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("symbol", request.symbol());
+        data.put("tradeDate", row.get("trade_date") == null ? null : String.valueOf(row.get("trade_date")));
+        data.put("last", row.get("last_price"));
+        data.put("changePct", row.get("change_pct"));
+        data.put("open", row.get("open_price"));
+        data.put("high", row.get("high_price"));
+        data.put("low", row.get("low_price"));
+        data.put("close", row.get("close_price"));
+        data.put("volume", row.get("volume"));
+        data.put("amount", row.get("amount"));
+        data.put("turnoverRate", row.get("turnover_rate"));
+        data.put("volumeRatio", row.get("volume_ratio"));
+        List<MissingItem> missing = new ArrayList<>();
+        if (row.get("turnover_rate") == null) {
+            missing.add(new MissingItem("market.snapshot", "turnoverRate 本地为空"));
+        }
+        return new ProviderSlice(missing.isEmpty() ? "READY" : "PARTIAL", data, new SourceInfo(null, "tushare"),
+            missing, List.of(), Instant.now());
+    }
+}

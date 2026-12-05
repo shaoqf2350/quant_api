@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.CalendarConflict;
 import lombok.Data;
 
 import java.io.Serial;
@@ -11,6 +13,7 @@ import java.time.LocalDateTime;
  * 日历冲突视图对象（§12.2.2）。
  */
 @Data
+@AutoMapper(target = CalendarConflict.class)
 public class CalendarConflictVo implements Serializable {
 
     @Serial

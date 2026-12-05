@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.DataPointInTime;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 点时数据版本视图对象（§8.4）。
  */
 @Data
+@AutoMapper(target = DataPointInTime.class)
 public class DataPointInTimeVo implements Serializable {
 
     @Serial

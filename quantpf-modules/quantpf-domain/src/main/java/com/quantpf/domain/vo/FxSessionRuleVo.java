@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.FxSessionRule;
 import lombok.Data;
 
 import java.io.Serial;
@@ -11,6 +13,7 @@ import java.time.LocalDateTime;
  * 外汇时段规则视图对象（§12.2.5）。
  */
 @Data
+@AutoMapper(target = FxSessionRule.class)
 public class FxSessionRuleVo implements Serializable {
 
     @Serial

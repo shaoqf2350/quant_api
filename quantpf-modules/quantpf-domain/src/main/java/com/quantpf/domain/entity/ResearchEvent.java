@@ -10,7 +10,7 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * 研究事件实体（《详设_1 §10.4》，Spring Boot 校验后的事实主表）。
+ * 研究事件实体（《详设_1 §10.4》/《详设_2 落地指导》§1.4.3，Spring Boot 校验后的事实主表）。
  * <p>对应表 {@code quantpf_research_event}。</p>
  */
 @Data
@@ -48,6 +48,9 @@ public class ResearchEvent implements Serializable {
     /** 事件状态 */
     private String status;
 
+    /** 首条关联解释ID（回溯用） */
+    private Long thesisId;
+
     /** 版本 */
     private String version;
 
@@ -62,4 +65,13 @@ public class ResearchEvent implements Serializable {
 
     /** 更新时间 */
     private LocalDateTime updateTime;
-}
+
+    /** 创建人ID */
+    private Long createBy;
+
+    /** 修改人ID */
+    private Long updateBy;
+
+    /** 备注 */
+    private String remark;
+}

@@ -57,6 +57,9 @@ public class DataRawSnapshot implements Serializable {
     /** 原始内容引用路径 */
     private String rawContentReference;
 
+    /** Authorized source text; supplied by ingestion, never populated from model output. */
+    private String rawContent;
+
     /** 响应状态 */
     private String responseStatus;
 

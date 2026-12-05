@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.SourceGroup;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 来源组视图对象（§6，含状态中文描述）。
  */
 @Data
+@AutoMapper(target = SourceGroup.class)
 public class SourceGroupVo implements Serializable {
 
     @Serial

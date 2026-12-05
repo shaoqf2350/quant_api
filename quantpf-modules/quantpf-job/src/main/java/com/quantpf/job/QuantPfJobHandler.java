@@ -94,7 +94,7 @@ public class QuantPfJobHandler {
 
     /**
      * 研究任务创建/重试补偿（已落地）：分页遍历重试失败与待人工复核的研究任务。
-     * <p>覆盖 FAILED（可自动重试）与 PENDING_REVIEW（AI 草稿校验未过/适配器异常降级态；
+     * <p>覆盖 FAILED（可自动重试）与 NEEDS_REVIEW（AI 草稿校验未过/适配器异常降级态；
      * 重试由幂等保证不产生重复副作用，超上限任务保留待人工处理，不无限刷日志）。</p>
      */
     @XxlJob("researchTaskRetryJob")
@@ -112,8 +112,8 @@ public class QuantPfJobHandler {
                 ResearchTaskStatus.FAILED.name(), null, pageQuery);
             retryBatch(page, "FAILED");
             PageResult<ResearchTaskVo> pendingPage = researchService.queryTaskPage(
-                ResearchTaskStatus.PENDING_REVIEW.name(), null, pageQuery);
-            retried += retryBatch(page, "FAILED") + retryBatch(pendingPage, "PENDING_REVIEW");
+                ResearchTaskStatus.NEEDS_REVIEW.name(), null, pageQuery);
+            retried += retryBatch(page, "FAILED") + retryBatch(pendingPage, "NEEDS_REVIEW");
             failed += page.getRows() != null ? page.getRows().size() : 0;
             failed += pendingPage.getRows() != null ? pendingPage.getRows().size() : 0;
             hasMore = false;

@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.DataCollectionTask;
 import lombok.Data;
 
 import java.io.Serial;
@@ -10,6 +12,7 @@ import java.time.LocalDateTime;
  * 数据采集任务视图对象（§7.4，含状态中文描述）。
  */
 @Data
+@AutoMapper(target = DataCollectionTask.class)
 public class DataCollectionTaskVo implements Serializable {
 
     @Serial

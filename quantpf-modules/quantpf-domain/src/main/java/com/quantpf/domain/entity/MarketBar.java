@@ -32,6 +32,8 @@ public class MarketBar implements Serializable {
     private String timeframe;
 
     /** K线时间 */
+    @com.baomidou.mybatisplus.annotation.TableField(value = "bar_time", typeHandler =
+        com.quantpf.domain.handler.UtcLocalDateTimeTypeHandler.class)
     private LocalDateTime barTime;
 
     /** 开盘价 */
@@ -56,5 +58,20 @@ public class MarketBar implements Serializable {
     private String source;
 
     /** 创建时间（既有表 created_at 列） */
+    @com.baomidou.mybatisplus.annotation.TableField(value = "created_at", typeHandler =
+        com.quantpf.domain.handler.UtcLocalDateTimeTypeHandler.class)
     private LocalDateTime createdAt;
+
+    /** 换手率（V1_39_0 新增列 turnover_rate）。 */
+    @com.baomidou.mybatisplus.annotation.TableField("turnover_rate")
+    private BigDecimal turnoverRate;
+
+    /** 首次可用时刻（V1_39_0 新增列 available_at，历史行为 NULL）。 */
+    @com.baomidou.mybatisplus.annotation.TableField(value = "available_at", typeHandler =
+        com.quantpf.domain.handler.UtcLocalDateTimeTypeHandler.class)
+    private LocalDateTime availableAt;
+
+    /** 复权标志（V1_39_0 新增列 adjust_flag）。 */
+    @com.baomidou.mybatisplus.annotation.TableField("adjust_flag")
+    private String adjustFlag;
 }

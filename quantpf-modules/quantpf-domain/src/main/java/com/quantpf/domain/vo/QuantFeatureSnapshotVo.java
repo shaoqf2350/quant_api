@@ -1,5 +1,7 @@
 package com.quantpf.domain.vo;
 
+import io.github.linpeilie.annotations.AutoMapper;
+import com.quantpf.domain.entity.QuantFeatureSnapshot;
 import lombok.Data;
 
 import java.io.Serial;
@@ -12,6 +14,7 @@ import java.time.LocalDateTime;
  * 量价特征快照视图对象（§23）。
  */
 @Data
+@AutoMapper(target = QuantFeatureSnapshot.class)
 public class QuantFeatureSnapshotVo implements Serializable {
 
     @Serial
