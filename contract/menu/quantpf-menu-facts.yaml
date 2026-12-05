@@ -11,6 +11,52 @@ menus:
     path: /quant/research
     permission: quant:news:list
     enabled: true
+  # 模块二「研究与候选发现」子菜单（《详设_2 代码落地指导文档》§3.1，种子见 db/migration/V1_20_0）
+  - code: quant.research.news-chain
+    title: 新闻与材料查询
+    path: /quant/research/news-chain
+    permission: quant:news:list
+    enabled: true
+  - code: quant.research.brief
+    title: 每日速递
+    path: /quant/research/brief
+    permission: quant:research:brief:list
+    enabled: true
+  - code: quant.research.task
+    title: 研究任务
+    path: /quant/research/task
+    permission: quant:research:task:list
+    enabled: true
+  - code: quant.research.agent
+    title: 智能体分析
+    path: /quant/research/agent
+    permission: quant:research:agent:list
+    enabled: true
+  - code: quant.research.claim
+    title: 事实与证据
+    path: /quant/research/claim
+    permission: quant:research:claim:list
+    enabled: true
+  - code: quant.research.candidate
+    title: 候选池
+    path: /quant/research/candidate
+    permission: quant:research:candidate:list
+    enabled: true
+  - code: quant.research.card
+    title: 研究卡
+    path: /quant/research/card
+    permission: quant:research:card:list
+    enabled: true
+  - code: quant.research.qa
+    title: 研究问答
+    path: /quant/research/qa
+    permission: quant:research:qa:view
+    enabled: true
+  - code: quant.research.handoff
+    title: 交接记录
+    path: /quant/research/handoff
+    permission: quant:research:handoff:list
+    enabled: true
   - code: quant.market
     title: Market
     path: /quant/market

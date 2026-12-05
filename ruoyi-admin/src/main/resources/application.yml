@@ -66,9 +66,11 @@ spring:
   servlet:
     multipart:
       # 单个文件大小
-      max-file-size: 10MB
+      # 21MB：契约上限 20 MiB 由业务层判 400 SIZE_EXCEEDED；容器层留 1MB 余量，
+      # 让“刚好超一点”的请求仍进业务层拿正确错误码（不是 413）。
+      max-file-size: 21MB
       # 设置总上传的文件大小
-      max-request-size: 20MB
+      max-request-size: 23MB
   mvc:
     # 设置静态资源路径 防止所有请求都去查静态资源
     static-path-pattern: /static/**
@@ -110,6 +112,17 @@ security:
     - /warm-flow-ui/config
     - /snail-chat/**
     - /api/snail/chat/**
+    # Dify(TradingAgents) 内部只读接口：机器态无登录会话，由 AgentInternalAuthConfig 过滤器
+    # 执行 X-Internal-Token + IP 白名单 + 只读方法校验（《详设_2 代码落地指导文档》§2.5）
+    - /api/quant/agent/v1/**
+    # 阶段 3 D0：机器态就绪视图，Sa-Token 放行；由 IP 白名单 + TA_PS HMAC 过滤器双重鉴权
+    - /api/quant/agent/data/v1/**
+    # Exact path; the opt-in controller authenticates the machine with a separate HMAC key and source IP.
+    - /api/quant/integration/dify/v1/seminar-events
+    # PS-1 报告上传/下载：机器态无登录会话，放行后由 TA_PS HMAC + IntegrationIpGuardConfig 双重鉴权
+    # （放行 ≠ 无鉴权；缺这两条会在网关层被 Sa-Token 拦成 R 体 401，控制器永远进不来）
+    - /api/quant/integration/dify/v1/reports
+    - /api/quant/integration/dify/v1/reports/**
 
 # MyBatisPlus配置
 # https://baomidou.com/config/
@@ -136,6 +149,11 @@ quantpf:
     worker-id: ${QUANTPF_SNOWFLAKE_WORKER_ID:1}
     # 数据中心标识（0~31）
     datacenter-id: ${QUANTPF_SNOWFLAKE_DATACENTER_ID:1}
+  # 机器接口来源 IP 白名单（/api/quant/integration/*，阶段 3 的 /api/quant/agent/data/v1/** 复用）
+  integration:
+    # 逗号分隔，支持 IPv4/IPv6 与 IPv4 CIDR；为空即拒绝所有来源（fail-closed）
+    # 默认只放回环供本机自测；联调前必须填写 TA 的真实来源 IP
+    allowed-ips: ${QUANTPF_INTEGRATION_ALLOWED_IPS:127.0.0.1,0:0:0:0:0:0:0:1}
   # Dify 应用调用客户端配置（公共模块 quantpf-common，仅供 Service 层调用）
   dify:
     # 是否启用 Dify 客户端（默认启用；未配置 apiKey 时调用会快速失败并给出明确错误）
@@ -157,13 +175,138 @@ quantpf:
       chat:
         api-key: ${DIFY_CHAT_API_KEY:}
       agent:
-        api-key: ${DIFY_AGENT_API_KEY:app-dgqpip6O77BlkGGhGoDKL3Q8}
+        api-key: ${DIFY_AGENT_API_KEY:}
       chatflow:
         api-key: ${DIFY_CHATFLOW_API_KEY:}
       workflow:
         api-key: ${DIFY_WORKFLOW_API_KEY:}
       text-generation:
         api-key: ${DIFY_TEXT_GENERATION_API_KEY:}
+  # 模块二「研究与候选发现」配置（《详设_2_研究与候选发现详细设计方案_代码落地指导文档》§2.6）
+  research:
+    # 数据采集与数据源凭据（D0–D25）。凭据只允许环境变量注入：禁止入库明文、禁止写日志、禁止下发前端。
+    data:
+      # Tushare Pro：D0–D25 的权威来源（token 末 4 位 4c25，daily 实测可用）
+      tushare:
+        # 缺省空串 → TushareClient.available()=false → 相关数据集返回 NOT_READY，不影响应用启动
+        token: ${QPF_TUSHARE_TOKEN:}
+        # trade_cal 需要 2000 积分（免费档不可用）。保持 false 时 D3 只吃交易所公告种子，不发这个请求
+        trade-cal-enabled: ${QUANTPF_TUSHARE_TRADE_CAL_ENABLED:false}
+      # 交易日历（D3）。免费源：深交所「交易日历」接口，免 token、免积分，与 Tushare trade_cal 同口径
+      calendar:
+        # 与 quantpf_calendar_def.calendar_code 精确一致（不是 CN_STOCK）
+        calendar-code: ${QUANTPF_CALENDAR_CODE:CN_A_SHARE}
+        # 写入 quantpf_calendar_def.market_type（既有行实测值 A_SHARE）
+        market-type: ${QUANTPF_CALENDAR_MARKET_TYPE:A_SHARE}
+        # 写 quantpf_calendar_def.source_policy：exchange_notice:YYYY / tushare:trade_cal，二选一，差异须为 0
+        source-policy: ${QUANTPF_CALENDAR_SOURCE_POLICY:exchange_notice:2026}
+        # 采集器按月循环追加 ?month=YYYY-MM；2027 尚未公布，接口返空即停，禁止外推
+        szse-month-list-url: ${QUANTPF_CALENDAR_SZSE_MONTH_LIST_URL:https://www.szse.cn/api/report/exchange/onepersistenthour/monthList}
+        # 种子 CSV，相对项目根；以 jar 运行时用 file:/abs/path 覆盖
+        seed-location: ${QUANTPF_CALENDAR_SEED_LOCATION:db/seed/calendar_CN_A_SHARE_2026.csv}
+        # OFF=不动库（默认）；INIT=库内无该日历年度时导入一次（幂等）；FORCE=以种子为准重算
+        seed-import-mode: ${QUANTPF_CALENDAR_SEED_IMPORT_MODE:OFF}
+    # TA-1 批次派发（阶段 2）。默认关闭：关闭时不装配网关/worker，dispatch 走既有按 subject 分支。
+    seminar:
+      # 旧 Dify 回调入口（与 TA PS-2 共用同一 path，两者只能开一个）
+      callback:
+        enabled: ${QUANTPF_RESEARCH_SEMINAR_CALLBACK_ENABLED:false}
+      ta:
+        enabled: ${QUANTPF_RESEARCH_SEMINAR_TA_ENABLED:false}
+        # TA PS-2 结果回调入口（PS-2，4C）。与上面旧回调开关互斥，同时为 true 会启动失败
+        callback:
+          enabled: ${QUANTPF_TA_CALLBACK_ENABLED:false}
+        throttle:
+          # 非终态 ta_batch 上限；TA 实际容量 11（1 RUNNING + 10 QUEUED），默认取 10 留 1 个余量，不得 > 11
+          max-non-terminal: 10
+        workflow:
+          # Dify 工作流运行端点（含 /v1/workflows/run）；空值 fail-closed，派发返回 503 UNAVAILABLE
+          url: ${DIFY_TA_WORKFLOW_URL:}
+          # Dify 应用凭据：只允许 Secret/环境变量注入，禁止入库明文、禁止写死
+          api-key: ${DIFY_TA_WORKFLOW_API_KEY:}
+          connect-timeout: 5s
+          read-timeout: 20s
+        # 我方投递账本的目标身份（写入 outbox scope 三列，参与唯一键；上线后不得更改）
+        target:
+          # 与 quantpf.research.seminar.gateway.environment 同源；缺省 TEST
+          environment: ${QUANTPF_RESEARCH_SEMINAR_TA_ENV:${quantpf.research.seminar.gateway.environment:TEST}}
+          provider: ${QUANTPF_RESEARCH_SEMINAR_TA_PROVIDER:tradingagents}
+          principal: ${QUANTPF_RESEARCH_SEMINAR_TA_PRINCIPAL:dify-ta-workflow}
+    queue:
+      # 任务队列 Redis Stream 键（承载 QUEUED→RUNNING）
+      stream-key: quant:research:queue:task
+      # 消费者组
+      consumer-group: quantpf-research
+      # 有界重试上限
+      retry-max: 2
+      # 重试退避（秒）
+      retry-backoff-seconds: 30
+      # 补偿扫描 cron（超时/可重试任务扫表兜底）
+      dead-letter-scan-cron: "0 */5 * * * ?"
+    dify:
+      # Must refer to an actually published dispatcher Workflow, never inferred from a display name.
+      dispatcher-enabled: ${QUANTPF_RESEARCH_DIFY_DISPATCHER_ENABLED:false}
+      # 任务类型 → Dify Workflow 名称映射（未登记类型拒绝提交，防误路由）
+      workflow-mapping:
+        EVENT_FACT_EXTRACTION: event-fact-extraction-v1
+        EVENT_IMPACT_ANALYSIS: event-impact-analysis-v1
+        STOCK_FUNDAMENTAL_RESEARCH: stock-fundamental-v1
+        COMMODITY_SUPPLY_DEMAND: commodity-supply-demand-v1
+        SPOT_BASIS_TERM_STRUCTURE: spot-basis-term-v1
+        PRICE_VOLUME_RESEARCH: price-volume-explain-v1
+        CANDIDATE_SCREENING: candidate-screening-v1
+        RESEARCH_CARD_EXPLANATION: card-explanation-v1
+        RESEARCH_QA: research-qa-v1
+        REVALIDATION: revalidation-v1
+        REVIEW_SUMMARY: review-summary-v1
+        NEWS_BRIEF_GENERATION: news-brief-v1
+        TRADING_AGENTS_DEBATE: ta-debate-v1
+        RISK_DEBATE: ta-risk-debate-v1
+      # 建立连接超时
+      connect-timeout: 10s
+      # SSE 流式读取超时
+      stream-read-timeout: 180s
+      # 任务默认整体超时（秒）
+      default-task-timeout-seconds: 180
+    agent:
+      # 是否启用 TradingAgents 深度研究（经 Dify 编排）
+      enabled: true
+      # 一期辩论轮次上限（详设0 §5.10.3）
+      max-debate-rounds: 2
+      # TA 异步 Run 轮询间隔（毫秒，禁止无限轮询）
+      run-poll-interval-ms: 2000
+      # TA 异步 Run 轮询次数上限
+      run-poll-max-attempts: 60
+      # 单次辩论输出 Token 上限
+      max-output-tokens: 32000
+    brief:
+      # News is query-only; no automatic brief generation.
+      enabled: false
+      # news_code 当日序号 Redis 键前缀
+      code-seq-key-prefix: "quant:research:brief:seq"
+      # 自动生成速递的新闻分类白名单
+      auto-generate-categories: MACRO,POLICY,INDUSTRY,COMPANY,COMMODITY
+      # 校验未通过不得发布
+      publish-require-validation: true
+    qa:
+      # 是否启用研究问答
+      enabled: true
+      # 会话上下文缓存 TTL（分钟）
+      conversation-ttl-minutes: 30
+      # 单次问答最大引用上下文条数
+      max-context-refs: 20
+    notify:
+      # 默认通知渠道（可选 SSE,EMAIL；EMAIL 依赖 mail.enabled）
+      channels: SSE
+      # 触发通知的业务事件
+      on-events: TASK_COMPLETED,REVIEW_PENDING,HANDOFF_REJECTED,BRIEF_PUBLISHED,FACT_REVISED
+    agent-api:
+      # 为 Dify(TradingAgents) 提供的只读接口统一基础路径
+      base-path: /api/quant/agent/v1
+      # 内部服务 Token（仅环境变量注入，禁止入库/入前端/入普通日志）
+      internal-token: ${QUANTPF_AGENT_INTERNAL_TOKEN:}
+      # IP 白名单（逗号分隔，Dify/TA 宿主内网地址）
+      allowed-ips: 127.0.0.1,0:0:0:0:0:0:0:1
 
 # XXL-JOB 执行器配置（ADR-10：SnailJob 全量下线 → XXL-JOB；默认关闭，部署 xxl-job-admin 后开启）
 xxl:

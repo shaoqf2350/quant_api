@@ -246,3 +246,116 @@ codes:
     httpStatus: 409
     owner: research
     deprecated: false
+  # ==== 模块二「研究与候选发现」错误码（《详设_2 代码落地指导文档》附录B） ====
+  - code: QPF-RESEARCH-001
+    category: RESEARCH
+    message: Research task precondition check failed
+    retryable: false
+    httpStatus: 400
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-002
+    category: IDEMPOTENCY
+    message: Idempotency key conflict (same key different params)
+    retryable: false
+    httpStatus: 409
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-003
+    category: RESEARCH
+    message: Illegal state transition
+    retryable: false
+    httpStatus: 409
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-004
+    category: RESEARCH
+    message: Review version conflict (stale targetVersion, refresh required)
+    retryable: false
+    httpStatus: 409
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-005
+    category: RESEARCH
+    message: Candidate hard gate failed
+    retryable: false
+    httpStatus: 422
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-006
+    category: RESEARCH
+    message: Score dimension missing (blocked, must not default to full score)
+    retryable: false
+    httpStatus: 422
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-007
+    category: RESEARCH
+    message: Handoff invalidated (card expired or fact invalidated)
+    retryable: false
+    httpStatus: 409
+    owner: research
+    deprecated: false
+  - code: QPF-RESEARCH-008
+    category: RESEARCH
+    message: News brief validation failed (fabricated link or authorization blocked)
+    retryable: false
+    httpStatus: 422
+    owner: research
+    deprecated: false
+  - code: QPF-AGENT-001
+    category: SECURITY
+    message: Internal agent token invalid
+    retryable: false
+    httpStatus: 401
+    owner: research
+    deprecated: false
+  - code: QPF-AGENT-002
+    category: SECURITY
+    message: Internal agent IP not allowed
+    retryable: false
+    httpStatus: 403
+    owner: research
+    deprecated: false
+  - code: QPF-AGENT-003
+    category: SECURITY
+    message: Write attempt on read-only agent API
+    retryable: false
+    httpStatus: 405
+    owner: research
+    deprecated: false
+  - code: QPF-AGENT-004
+    category: RESEARCH
+    message: TradingAgents run PARTIAL (missing roles listed, degraded notice)
+    retryable: false
+    httpStatus: 200
+    owner: research
+    deprecated: false
+  - code: QPF-DIFY-001
+    category: RESEARCH
+    message: Dify workflow not registered in workflow-mapping
+    retryable: false
+    httpStatus: 422
+    owner: research
+    deprecated: false
+  - code: QPF-DIFY-002
+    category: RESEARCH
+    message: Dify invocation timeout after bounded retries
+    retryable: true
+    httpStatus: 504
+    owner: research
+    deprecated: false
+  - code: QPF-DIFY-003
+    category: RESEARCH
+    message: Dify SSE stream interrupted (recoverable by runId)
+    retryable: true
+    httpStatus: 502
+    owner: research
+    deprecated: false
+  - code: QPF-DIFY-004
+    category: RESEARCH
+    message: Dify output schema validation failed
+    retryable: false
+    httpStatus: 422
+    owner: research
+    deprecated: false
