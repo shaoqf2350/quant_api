@@ -74,7 +74,7 @@ public class MarketBarsProvider implements AgentDatasetProvider {
                 SELECT 1 FROM quantpf_market_bar
                 WHERE COALESCE(available_at,created_at)<=? LIMIT 1
                 """, asOf);
-            return rows.isEmpty() ? ReadinessProbe.notReady("本地行情表暂无可用数据")
+            return rows.isEmpty() ? ReadinessProbe.notReady("无数据源：quantpf_market_bar 0 行（未采集）")
                 : ReadinessProbe.ready(null, null, null, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("行情探针失败：" + ex.getClass().getSimpleName());

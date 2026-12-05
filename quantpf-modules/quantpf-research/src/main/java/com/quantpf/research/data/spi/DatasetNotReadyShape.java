@@ -34,7 +34,7 @@ public final class DatasetNotReadyShape {
             "series");
         register("macro.events", "待会员：Tushare eco_cal 宏观事件需积分",
             "events");
-        register("fundamentals.profile", "待会员：Tushare stock_basic 之外的画像字段需积分补齐",
+        register("fundamentals.profile", "待接入：画像主体可由免费 stock_basic 拼装，采集未上线（holderCount 等明细仍需会员）",
             "name", "exchange", "currency", "industryCode", "industryName", "listDate", "status",
             "mainBusiness", "controller");
         register("fundamentals.statements", "待会员：Tushare income/balancesheet/cashflow 需积分",

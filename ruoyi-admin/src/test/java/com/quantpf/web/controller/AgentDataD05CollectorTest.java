@@ -117,6 +117,7 @@ class AgentDataD05CollectorTest {
             + "AND exchange_code='SSE' AND asset_class='STOCK' AND status='ACTIVE'", Long.class);
         Assumptions.assumeTrue(szse != null && sse != null, "缺少 000001.SZ / 600000.SH 测试标的");
         long instrumentBefore = count(jdbc, "SELECT COUNT(*) FROM quantpf_instrument");
+        Long barPkBefore = jdbc.queryForObject("SELECT COALESCE(MAX(pk_id),0) FROM quantpf_market_bar", Long.class);
 
         var client = mock(TushareClient.class);
         when(client.available()).thenReturn(true);
@@ -152,8 +153,10 @@ class AgentDataD05CollectorTest {
             System.out.println("EVIDENCE-D05-2 DATASET=D1 SOURCE=daily ROWS=" + rows + " ASOF=" + asOf
                 + " SYMBOLS=2");
         } finally {
-            jdbc.update("DELETE FROM quantpf_market_bar WHERE bar_time='2026-12-01 00:00:00' "
-                + "AND instrument_id IN (?,?)", szse, sse);
+            // 只删本用例新插入的行（pk_id 大于用例前的最大 pk），不得按 instrument+时间批量删，
+            // 否则会抹掉库里已落地的真实样本（R12 真实数据保留要求）
+            jdbc.update("DELETE FROM quantpf_market_bar WHERE pk_id>? AND instrument_id IN (?,?)",
+                barPkBefore, szse, sse);
         }
     }
 

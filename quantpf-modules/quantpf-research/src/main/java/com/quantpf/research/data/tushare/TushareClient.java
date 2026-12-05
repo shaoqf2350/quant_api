@@ -101,6 +101,19 @@ public class TushareClient {
         return post("index_daily", params, "market.bars");
     }
 
+    /**
+     * daily_basic：日频指标（换手率/量比/PE/PB/总市值）。配额 1 次/小时（2026-12-05 实测），
+     * 一次调用给全市场当日快照，调用方据此同时回填 D1 的 turnover_rate 与 D2 的快照指标。
+     *
+     * @param tradeDate 交易日期（yyyyMMdd）
+     * @return 原始 JSON
+     */
+    public JsonNode dailyBasic(String tradeDate) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("trade_date", tradeDate);
+        return post("daily_basic", params, "market.snapshot");
+    }
+
     private JsonNode post(String apiName, Map<String, Object> params, String datasetCode) {
         if (!available()) {
             throw new IllegalStateException("TUSHARE_TOKEN 未配置");

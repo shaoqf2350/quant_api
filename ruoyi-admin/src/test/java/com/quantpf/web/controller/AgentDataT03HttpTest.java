@@ -83,8 +83,9 @@ class AgentDataT03HttpTest {
         DataSource ds = ds();
         var jdbc = new JdbcTemplate(ds);
         long idx = new Snowflake(14, 7).nextId();
-        Long stock = jdbc.queryForObject("SELECT pk_id FROM quantpf_instrument WHERE status='ACTIVE' "
-            + "AND asset_class='STOCK' LIMIT 1", Long.class);
+        Long stock = jdbc.queryForObject("SELECT pk_id FROM quantpf_instrument i WHERE i.status='ACTIVE' "
+            + "AND i.asset_class='STOCK' AND NOT EXISTS (SELECT 1 FROM quantpf_market_bar b "
+            + "WHERE b.instrument_id=i.pk_id) LIMIT 1", Long.class);
         Assumptions.assumeTrue(stock != null, "无 STOCK");
         String stockCode = jdbc.queryForObject(
             "SELECT instrument_code FROM quantpf_instrument WHERE pk_id=?", String.class, stock);

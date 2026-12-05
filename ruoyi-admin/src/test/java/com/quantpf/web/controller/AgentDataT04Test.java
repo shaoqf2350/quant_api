@@ -120,6 +120,25 @@ class AgentDataT04Test {
     }
 
     @Test
+    @DisplayName("T04-16 分接口限频：daily 1s、index_daily 60s、trade_cal/daily_basic 3600s（注入时钟计数，不 sleep）")
+    void perInterfaceIntervals() {
+        var clock = new MutableClock(Instant.parse("2026-12-05T00:00:00Z"));
+        AtomicLong slept = new AtomicLong();
+        var limiter = new TushareRateLimiter(clock, slept::addAndGet);
+        assertEquals(0, limiter.acquire("daily"));
+        assertEquals(1, limiter.acquire("daily"), "daily 高频：同刻再调只等 1s");
+        assertEquals(0, limiter.acquire("trade_cal"));
+        assertEquals(3600, limiter.acquire("trade_cal"), "trade_cal 1 次/小时");
+        assertEquals(0, limiter.acquire("daily_basic"));
+        assertEquals(3600, limiter.acquire("daily_basic"), "daily_basic 1 次/小时");
+        assertEquals(0, limiter.acquire("index_daily"));
+        assertEquals(60, limiter.acquire("index_daily"), "index_daily 1 次/分钟");
+        assertEquals(1 + 3600 + 3600 + 60, slept.get(), "累计等待来自各接口槽位，无真实 sleep");
+        System.out.println("EVIDENCE-T04-16 DAILY=1 INDEX_DAILY=60 TRADE_CAL=3600 DAILY_BASIC=3600"
+            + " SLEPT_TOTAL=" + slept.get());
+    }
+
+    @Test
     @DisplayName("T04-15 限流原子：8 线程同一时刻抢 index_daily，槽位只能按 60s 递推")
     void rateLimiterIsAtomic() throws Exception {
         int threads = 8;

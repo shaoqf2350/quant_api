@@ -18,13 +18,18 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class TushareRateLimiter {
 
-    /** 每接口最小间隔（秒）。 */
+    /**
+     * 每接口最小间隔（秒，2026-12-05 实测）：
+     * trade_cal / daily_basic 每小时 1 次；index_daily 每分钟 1 次；daily 高频可用；
+     * stock_basic / adj_factor 可用。stk_limit / moneyflow 为 40203 无权限，不登记（不试错）。
+     */
     public static final Map<String, Long> MIN_INTERVAL_SECONDS = Map.of(
+        "trade_cal", 3600L,
+        "daily_basic", 3600L,
         "index_daily", 60L,
         "daily", 1L,
-        "trade_cal", 1L,
         "stock_basic", 1L,
-        "index_basic", 1L);
+        "adj_factor", 1L);
 
     private final Map<String, Instant> lastCall = new ConcurrentHashMap<>();
     private final Clock clock;
