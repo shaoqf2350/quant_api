@@ -5,6 +5,7 @@ import com.quantpf.research.integration.security.IntegrationHmacService;
 import com.quantpf.research.integration.security.IntegrationKeyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,6 +44,7 @@ public class TaHttpClient {
     private final HttpClient http;
     private final JsonMapper json = JsonMapper.builder().build();
 
+    @Autowired
     public TaHttpClient(TaOpsProperties properties, IntegrationKeyService keys, IntegrationHmacService hmac) {
         this(properties, keys, hmac, HttpClient.newBuilder()
             .connectTimeout(properties.getConnectTimeout()).build());

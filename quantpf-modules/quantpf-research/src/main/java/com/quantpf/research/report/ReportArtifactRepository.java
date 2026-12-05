@@ -2,6 +2,7 @@ package com.quantpf.research.report;
 
 import cn.hutool.core.lang.Snowflake;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -15,6 +16,7 @@ import java.util.Optional;
  * <p>所有 SQL 直接走 {@link JdbcTemplate}：本模块的写路径都是「一次写全」，
  * 不使用 MyBatis-Plus，避免部分列先写后补撞 CHECK。</p>
  */
+@Repository
 public class ReportArtifactRepository {
 
     private final JdbcTemplate jdbc;
