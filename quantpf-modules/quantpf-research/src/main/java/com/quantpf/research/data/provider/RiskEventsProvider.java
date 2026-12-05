@@ -26,11 +26,11 @@ public class RiskEventsProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：risk.events");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("risk.events", "采集器未上线：risk.events");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

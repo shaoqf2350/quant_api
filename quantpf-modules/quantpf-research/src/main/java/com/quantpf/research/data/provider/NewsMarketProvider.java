@@ -26,11 +26,11 @@ public class NewsMarketProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：news.market");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("news.market", "采集器未上线：news.market");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

@@ -26,11 +26,11 @@ public class FuturesSupplyDemandProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：futures.supply-demand");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("futures.supply-demand", "采集器未上线：futures.supply-demand");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

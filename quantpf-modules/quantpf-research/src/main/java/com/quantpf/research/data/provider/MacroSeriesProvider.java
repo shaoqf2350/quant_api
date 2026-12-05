@@ -26,11 +26,11 @@ public class MacroSeriesProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：macro.series");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("macro.series", "采集器未上线：macro.series");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

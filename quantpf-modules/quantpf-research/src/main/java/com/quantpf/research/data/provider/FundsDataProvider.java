@@ -26,11 +26,11 @@ public class FundsDataProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：funds.data");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("funds.data", "采集器未上线：funds.data");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

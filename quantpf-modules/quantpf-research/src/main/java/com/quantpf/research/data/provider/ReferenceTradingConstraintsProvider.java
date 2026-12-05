@@ -26,11 +26,11 @@ public class ReferenceTradingConstraintsProvider implements AgentDatasetProvider
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：reference.trading-constraints");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("reference.trading-constraints", "采集器未上线：reference.trading-constraints");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

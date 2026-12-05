@@ -26,11 +26,11 @@ public class IndustryIndicatorsProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：industry.indicators");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("industry.indicators", "采集器未上线：industry.indicators");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

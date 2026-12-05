@@ -26,11 +26,11 @@ public class FundamentalsStatementsProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：fundamentals.statements");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("fundamentals.statements", "采集器未上线：fundamentals.statements");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

@@ -17,6 +17,7 @@ public class AgentDataResponseFactory {
         List<Map<String, Object>> datasets = new ArrayList<>();
         List<Map<String, Object>> missing = new ArrayList<>();
         boolean allReady = true;
+        boolean anyReady = false;
         boolean anyPartial = false;
         boolean anyNotReady = false;
         for (DatasetReadinessService.Item item : items) {
@@ -30,19 +31,26 @@ public class AgentDataResponseFactory {
             row.put("count", item.count() == null ? 0L : item.count());
             row.put("missingReason", item.missingReason());
             datasets.add(row);
-            if (!"READY".equals(item.status()) && !"PARTIAL".equals(item.status())) {
+            if (!"READY".equals(item.status())) {
                 allReady = false;
+            }
+            if (!"READY".equals(item.status()) && !"PARTIAL".equals(item.status())) {
                 anyNotReady = true;
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("dataset", item.name());
                 m.put("reason", item.missingReason());
                 missing.add(m);
             }
+            if ("READY".equals(item.status())) {
+                anyReady = true;
+            }
             if ("PARTIAL".equals(item.status())) {
                 anyPartial = true;
             }
         }
-        String dataStatus = anyNotReady ? "NOT_READY" : anyPartial ? "PARTIAL" : "READY";
+        // 四组合口径（§5.10.0.1 ③）：全 READY→READY；有 READY 有非 READY→PARTIAL；
+        // 无 READY 但有 PARTIAL→PARTIAL（易错点，不得判 NOT_READY）；全 NOT_READY→NOT_READY。
+        String dataStatus = allReady ? "READY" : (anyReady || anyPartial) ? "PARTIAL" : "NOT_READY";
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("ready", allReady && !anyNotReady);
         data.put("datasets", datasets);

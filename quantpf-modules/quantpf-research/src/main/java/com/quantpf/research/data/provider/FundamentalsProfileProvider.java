@@ -26,11 +26,11 @@ public class FundamentalsProfileProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：fundamentals.profile");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("fundamentals.profile", "采集器未上线：fundamentals.profile");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

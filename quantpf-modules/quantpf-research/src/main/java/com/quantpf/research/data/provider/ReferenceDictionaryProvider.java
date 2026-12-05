@@ -26,11 +26,11 @@ public class ReferenceDictionaryProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：reference.dictionary");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("reference.dictionary", "采集器未上线：reference.dictionary");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }

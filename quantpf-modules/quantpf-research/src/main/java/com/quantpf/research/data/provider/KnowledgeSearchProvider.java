@@ -26,11 +26,11 @@ public class KnowledgeSearchProvider implements AgentDatasetProvider {
 
     @Override
     public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady("采集器未上线：knowledge.search");
+        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
     }
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
-        throw new DatasetNotReadyException("knowledge.search", "采集器未上线：knowledge.search");
+        return DatasetNotReadyShape.notReady(datasetName());
     }
 }
