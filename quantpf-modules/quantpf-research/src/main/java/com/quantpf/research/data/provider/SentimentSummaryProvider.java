@@ -20,6 +20,7 @@ public class SentimentSummaryProvider extends AbstractTableDatasetProvider {
     public SentimentSummaryProvider(JdbcTemplate jdbc,
             @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
         super(jdbc, windowDays);
+        verifyColumns();
     }
 
     @Override
@@ -50,6 +51,11 @@ public class SentimentSummaryProvider extends AbstractTableDatasetProvider {
     @Override
     protected boolean instrumentScoped() {
         return true;
+    }
+
+    @Override
+    protected Density density() {
+        return Density.DENSE;
     }
 
     @Override

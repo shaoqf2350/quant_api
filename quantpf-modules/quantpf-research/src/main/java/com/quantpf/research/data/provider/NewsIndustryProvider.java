@@ -20,6 +20,7 @@ public class NewsIndustryProvider extends AbstractTableDatasetProvider {
     public NewsIndustryProvider(JdbcTemplate jdbc,
             @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
         super(jdbc, windowDays);
+        verifyColumns();
     }
 
     @Override
@@ -50,6 +51,11 @@ public class NewsIndustryProvider extends AbstractTableDatasetProvider {
     @Override
     protected boolean instrumentScoped() {
         return true;
+    }
+
+    @Override
+    protected Density density() {
+        return Density.SPARSE;
     }
 
     @Override

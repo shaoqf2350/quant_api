@@ -18,6 +18,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -110,7 +111,7 @@ class AgentDataD09TemplateRatchetTest {
                     assertNotNull(slice, dataset);
                     assertNotNull(slice.data(), dataset + " READY 必须给 data");
                 }
-                if ("NOT_READY".equals(probe.status()) && !"market.corporate-actions".equals(dataset)) {
+                if ("NOT_READY".equals(probe.status())) {
                     notReady++;
                     boolean dataNull = threw || (slice != null && slice.data() == null);
                     if (!dataNull) {
@@ -127,6 +128,104 @@ class AgentDataD09TemplateRatchetTest {
             + " RATCHET=GREEN");
     }
 
+    @Test
+    @DisplayName("D09-3 四格矩阵：DENSE 空窗口 / SPARSE 全空 / SPARSE 有历史空窗口 / SNAPSHOT 有行")
+    void densityMatrix() {
+        DataSource ds = ds();
+        var jdbc = new JdbcTemplate(ds);
+        int dense = 0;
+        int sparseEmpty = 0;
+        int sparseHistory = 0;
+        int snapshot = 0;
+
+        var denseCase = double_(jdbc, "case.dense", "quantpf_market_bar", AbstractTableDatasetProvider.Density.DENSE,
+            "created_at", true);
+        var p1 = denseCase.probe(new ProbeContext("case.dense", "a_share", "2030-12-31"));
+        assertEquals("NOT_READY", p1.status(), "DENSE 空窗口必须 NOT_READY");
+        assertTrue(String.valueOf(p1.missingReason()).contains("窗口内 0 行"), p1.missingReason());
+        try {
+            denseCase.load(req("case.dense"));
+            fail("DENSE 空窗口 load 必须抛 NOT_READY");
+        } catch (DatasetNotReadyException expected) {
+            dense++;
+        }
+
+        var sparseEmptyCase = double_(jdbc, "case.sparse.empty", "quantpf_macro_series",
+            AbstractTableDatasetProvider.Density.SPARSE, "create_time", true);
+        var p2 = sparseEmptyCase.probe(new ProbeContext("case.sparse.empty", "a_share", "2026-12-04"));
+        assertEquals("NOT_READY", p2.status(), "SPARSE 全空必须 NOT_READY");
+        assertNull(p2.count(), "NOT_READY 的 count 必须为 null");
+        sparseEmpty++;
+
+        var sparseHistCase = double_(jdbc, "case.sparse.hist", "quantpf_market_bar",
+            AbstractTableDatasetProvider.Density.SPARSE, "created_at", true);
+        var p3 = sparseHistCase.probe(new ProbeContext("case.sparse.hist", "a_share", "2030-12-31"));
+        assertEquals("READY", p3.status(), "SPARSE 有历史 + 窗口 0 行 → READY");
+        assertEquals(0L, p3.count(), "READY 且 count=0");
+        var slice3 = sparseHistCase.load(req("case.sparse.hist"));
+        assertEquals("READY", slice3.dataStatus());
+        assertEquals(0, ((List<?>) ((Map<?, ?>) slice3.data()).get("items")).size(), "items 必须为空数组");
+        assertTrue(slice3.missing().isEmpty(), "空窗口 READY 的 missing 必须为空");
+        sparseHistory++;
+
+        var snapCase = double_(jdbc, "case.snapshot", "quantpf_instrument",
+            AbstractTableDatasetProvider.Density.SNAPSHOT, "created_at", false);
+        var p4 = snapCase.probe(new ProbeContext("case.snapshot", "a_share", "2026-12-04"));
+        assertEquals("READY", p4.status(), "SNAPSHOT 不看窗口，全表有行即 READY");
+        assertNotNull(snapCase.load(req("case.snapshot")).data());
+        snapshot++;
+
+        assertEquals(1, dense);
+        assertEquals(1, sparseEmpty);
+        assertEquals(1, sparseHistory);
+        assertEquals(1, snapshot);
+        System.out.println("EVIDENCE-D09-DENSITY DENSE_EMPTY=" + dense + " SPARSE_EMPTY=" + sparseEmpty
+            + " SPARSE_HISTORY=" + sparseHistory + " SNAPSHOT_ROWS=" + snapshot);
+    }
+
+    private static AgentDataRequest req(String dataset) {
+        return new AgentDataRequest(dataset, "a_share", "600000", "2030-12-31T23:59:59Z", "2030-12-31");
+    }
+
+    private static AbstractTableDatasetProvider double_(JdbcTemplate jdbc, String dataset, String table,
+            AbstractTableDatasetProvider.Density density, String audit, boolean hasAvailableAt) {
+        return new AbstractTableDatasetProvider(jdbc, 5) {
+            @Override
+            protected String dataset() {
+                return dataset;
+            }
+
+            @Override
+            protected String datasetRefCode() {
+                return "TEST";
+            }
+
+            @Override
+            protected String table() {
+                return table;
+            }
+
+            @Override
+            protected String auditTimeCol() {
+                return audit;
+            }
+
+            @Override
+            protected boolean hasAvailableAt() {
+                return hasAvailableAt;
+            }
+
+            @Override
+            protected boolean instrumentScoped() {
+                return false;
+            }
+
+            @Override
+            protected Density density() {
+                return density;
+            }
+        };
+    }
     private static DataSource ds() {
         String url = System.getenv("QPF_RESEARCH_ACCEPTANCE_JDBC");
         Assumptions.assumeTrue(url != null, "Opt-in isolated MySQL acceptance");

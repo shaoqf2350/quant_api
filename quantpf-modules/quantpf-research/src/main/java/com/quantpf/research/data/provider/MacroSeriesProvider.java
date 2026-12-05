@@ -20,6 +20,7 @@ public class MacroSeriesProvider extends AbstractTableDatasetProvider {
     public MacroSeriesProvider(JdbcTemplate jdbc,
             @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
         super(jdbc, windowDays);
+        verifyColumns();
     }
 
     @Override
@@ -50,6 +51,11 @@ public class MacroSeriesProvider extends AbstractTableDatasetProvider {
     @Override
     protected boolean instrumentScoped() {
         return false;
+    }
+
+    @Override
+    protected Density density() {
+        return Density.DENSE;
     }
 
     @Override

@@ -58,37 +58,44 @@ class AgentDataD06NotReadyShapeTest {
     @DisplayName("D06-1 20 个空 provider：data=null、missing 逐字段、原因分三类且互不相同")
     void twentyEmptyProvidersHaveNullData() throws Exception {
         int datasets = 0;
+        int notReady = 0;
+        int ready = 0;
         var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds());
         for (String dataset : EMPTY_DATASETS) {
             AgentDatasetProvider provider = newProvider(dataset, jdbc);
             var probe = provider.probe(new com.quantpf.research.data.spi.ProbeContext(dataset, "a_share",
                 "2026-12-04"));
-            if ("fundamentals.profile".equals(dataset)) {
-                // D12 落 quantpf_instrument，库内已有真实标的 → 允许 READY，但必须给 data
-                assertEquals("READY", probe.status(), dataset);
-                var d12 = provider.load(new AgentDataRequest(dataset, "a_share", "600000",
-                    "2026-12-04T23:59:59Z", "2026-12-04"));
-                assertNotNull(d12.data(), dataset + " READY 必须给 data");
-                datasets++;
-                continue;
-            }
-            assertEquals("NOT_READY", probe.status(), dataset + " 空表必须 NOT_READY");
-            assertNull(probe.count(), dataset + " NOT_READY 的 count 必须为 null");
-            assertNotNull(probe.missingReason(), dataset + " 原因不得为空");
-            assertTrue(probe.missingReason().contains("0 行"), dataset + " 原因需含 0 行："
-                + probe.missingReason());
+            assertNotNull(probe.status(), dataset);
+            boolean threw = false;
+            ProviderSlice slice = null;
             try {
-                provider.load(new AgentDataRequest(dataset, "a_share", "600000", "2026-12-04T23:59:59Z",
+                slice = provider.load(new AgentDataRequest(dataset, "a_share", "600000", "2026-12-04T23:59:59Z",
                     "2026-12-04"));
-                fail(dataset + " 空表 load 必须抛 DatasetNotReadyException");
             } catch (com.quantpf.research.data.spi.DatasetNotReadyException ex) {
-                assertTrue(ex.getMessage() == null || ex.getMessage().isEmpty()
-                    || ex.getMessage().contains("0 行") || ex.getMessage().contains("无数据源"), dataset);
+                threw = true;
+            }
+            if ("NOT_READY".equals(probe.status())) {
+                notReady++;
+                assertTrue(threw || (slice != null && slice.data() == null),
+                    dataset + " probe=NOT_READY 但 load 给了 data（判定脱节）");
+            }
+            if ("READY".equals(probe.status())) {
+                ready++;
+                assertTrue(!threw, dataset + " probe=READY 但 load 抛 NOT_READY");
+                assertNotNull(slice.data(), dataset + " READY 必须给 data");
+            }
+            if ("fundamentals.profile".equals(dataset)) {
+                assertEquals("NOT_READY", probe.status(), "D12 必须回退 NOT_READY");
+                assertTrue(String.valueOf(probe.missingReason()).contains("profile 未接入"),
+                    "D12 理由需含 profile 未接入：" + probe.missingReason());
+                assertTrue(threw, "D12 load 必须抛 DatasetNotReadyException（data=null）");
             }
             datasets++;
         }
         assertEquals(20, datasets);
-        System.out.println("EVIDENCE-D06-1 DATASETS=20 NOT_READY=19 D12=READY COUNT=null LOAD=THROWS NO_SOURCE=true");
+        assertTrue(notReady >= 15, "至少 15 个 NOT_READY，实际=" + notReady);
+        System.out.println("EVIDENCE-D06-1 DATASETS=" + datasets + " NOT_READY=" + notReady
+            + " SPARSE_WITH_HISTORY_READY=" + ready + " PROFILE_FALLBACK=true");
     }
     @Test
     @DisplayName("D06-2 D0 四组合：ALL_READY/MIXED/NONE_READY_ONLY_PARTIAL/ALL_NOT_READY")

@@ -20,6 +20,7 @@ public class FundamentalsStatementsProvider extends AbstractTableDatasetProvider
     public FundamentalsStatementsProvider(JdbcTemplate jdbc,
             @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
         super(jdbc, windowDays);
+        verifyColumns();
     }
 
     @Override
@@ -50,6 +51,11 @@ public class FundamentalsStatementsProvider extends AbstractTableDatasetProvider
     @Override
     protected boolean instrumentScoped() {
         return true;
+    }
+
+    @Override
+    protected Density density() {
+        return Density.SPARSE;
     }
 
     @Override
