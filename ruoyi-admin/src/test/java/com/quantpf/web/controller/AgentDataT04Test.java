@@ -66,6 +66,20 @@ import static org.mockito.Mockito.when;
 class AgentDataT04Test {
 
     /** Tushare daily 默认字段不含 turnover_rate（它在 daily_basic），本轮不接 → 该列为 NULL 是预期。 */
+    private static final String DAILY_2030_V1 = """
+        {"code":0,"data":{"fields":["trade_date","open","high","low","close","vol","amount"],
+          "items":[["20300102","10","11","9","10.5","1000","10500"]]}}
+        """;
+
+    private static final String DAILY_2030_V2 = """
+        {"code":0,"data":{"fields":["trade_date","open","high","low","close","vol","amount"],
+          "items":[["20300102","30","31","29","30.5","1000","10500"]]}}
+        """;
+
+    private static final String STOCK_BASIC_EMPTY = """
+        {"code":0,"data":{"fields":["ts_code"],"items":[]}}
+        """;
+
     private static final String DAILY_NO_RATE = """
         {"code":0,"data":{"fields":["trade_date","open","high","low","close","vol","amount"],
           "items":[["20261201","10","11","9","10.5","1000","10500"],
@@ -362,48 +376,62 @@ class AgentDataT04Test {
     void createdAtNotOverwritten() {
         DataSource ds = ds();
         var jdbc = new JdbcTemplate(ds);
-        Long instrument = jdbc.queryForObject("SELECT pk_id FROM quantpf_instrument WHERE status='ACTIVE' "
-            + "AND CHAR_LENGTH(CAST(pk_id AS CHAR))=19 AND instrument_code='000001' LIMIT 1", Long.class);
-        Assumptions.assumeTrue(instrument != null, "无 000001 标的");
+        long pk = new Snowflake(29, 5).nextId();
+        String code = "T" + (pk % 1000000);
+        String tsCode = code + ".SH";
+        long barPk = pk + 1;
+        Long before = jdbc.queryForObject("SELECT COALESCE(MAX(pk_id),0) FROM quantpf_market_bar", Long.class);
         var config = configuration(ds);
         try (SqlSession session = new MybatisSqlSessionFactoryBuilder().build(config).openSession()) {
             MarketBarMapper barMapper = mapperOf(ds, session);
+            jdbc.update("""
+                INSERT INTO quantpf_instrument(pk_id,id,instrument_code,product_type,market_code,asset_class,
+                    exchange_code,instrument_name,currency,status,created_at,updated_at)
+                VALUES (?,?,?,'STOCK','CN_STOCK','STOCK','SSE','T04-10','CNY','ACTIVE',UTC_TIMESTAMP(3),
+                    UTC_TIMESTAMP(3))
+                """, pk, pk, code);
+            jdbc.update("""
+                INSERT INTO quantpf_market_bar(pk_id,instrument_id,timeframe,bar_time,open_price,high_price,
+                    low_price,close_price,volume,turnover,adjust_flag,available_at,created_at,source)
+                VALUES (?,?,'DAY','2030-01-02 00:00:00',10,11,9,10.5,1000,10500,'none',
+                    '2030-01-02 00:00:00','2030-01-01 00:00:00','tushare')
+                """, barPk, pk);
             var client = mock(TushareClient.class);
             when(client.available()).thenReturn(true);
-            when(client.daily(eq("000001.SZ"), anyString(), anyString()))
-                .thenReturn(json().readTree(DAILY_NO_RATE))
-                .thenReturn(json().readTree(DAILY_NO_RATE_V2));
+            when(client.stockBasic(anyString())).thenReturn(json().readTree(STOCK_BASIC_EMPTY));
+            when(client.daily(eq(tsCode), anyString(), anyString()))
+                .thenReturn(json().readTree(DAILY_2030_V1))
+                .thenReturn(json().readTree(DAILY_2030_V2));
             var props = new CollectorProperties();
             props.setEnabled(true);
             props.setBackfillDays(5);
-            props.setInstruments(List.of("000001.SZ"));
+            props.setInstruments(List.of(tsCode));
             var job = new CollectorJob(props, client, new TushareRateLimiter(), new TushareFieldMapper(),
                 barMapper, jdbc, new Snowflake(29, 3), null, null);
 
-            assertEquals(3, job.run(), "首轮插入 3 行");
+            assertEquals(1, job.run(), "首轮命中已存在行（更新）");
             session.commit();
-            String createdAt1 = jdbc.queryForObject("""
-                SELECT DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') FROM quantpf_market_bar
-                WHERE instrument_id=? AND timeframe='DAY' AND bar_time='2026-12-01 00:00:00'
-                """, String.class, instrument);
-            assertEquals(3, job.run(), "次轮更新 3 行");
+            String createdAt1 = created(jdbc, barPk);
+            assertEquals(1, job.run(), "次轮同样命中同一行");
             session.commit();
-            String createdAt2 = jdbc.queryForObject("""
-                SELECT DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') FROM quantpf_market_bar
-                WHERE instrument_id=? AND timeframe='DAY' AND bar_time='2026-12-01 00:00:00'
-                """, String.class, instrument);
-            BigDecimal close = jdbc.queryForObject("""
-                SELECT close_price FROM quantpf_market_bar
-                WHERE instrument_id=? AND timeframe='DAY' AND bar_time='2026-12-01 00:00:00'
-                """, BigDecimal.class, instrument);
+            String createdAt2 = created(jdbc, barPk);
+            BigDecimal close = jdbc.queryForObject(
+                "SELECT close_price FROM quantpf_market_bar WHERE pk_id=?", BigDecimal.class, barPk);
             assertEquals(createdAt1, createdAt2, "created_at 被 updateById 覆盖了");
             assertEquals(0, new BigDecimal("30.5").compareTo(close), "行情列应被更新");
             System.out.println("EVIDENCE-T04-10 CREATED_AT_STABLE=true FIRST=" + createdAt1
                 + " SECOND=" + createdAt2 + " CLOSE=" + close);
         } finally {
-            jdbc.update("DELETE FROM quantpf_market_bar WHERE instrument_id=? AND bar_time IN "
-                + "('2026-12-01 00:00:00','2026-12-02 00:00:00','2026-12-03 00:00:00')", instrument);
+            // 只清本用例新建的行与标的（禁止按 instrument_id 或真实交易日批量删）
+            jdbc.update("DELETE FROM quantpf_market_bar WHERE pk_id>?", before);
+            jdbc.update("DELETE FROM quantpf_instrument WHERE pk_id=?", pk);
         }
+    }
+
+    private static String created(JdbcTemplate jdbc, long barPk) {
+        return jdbc.queryForObject(
+            "SELECT DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') FROM quantpf_market_bar WHERE pk_id=?",
+            String.class, barPk);
     }
 
     private static MybatisConfiguration configuration(DataSource ds) {
