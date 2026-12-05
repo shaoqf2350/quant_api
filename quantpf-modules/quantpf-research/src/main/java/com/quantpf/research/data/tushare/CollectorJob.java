@@ -234,27 +234,13 @@ public class CollectorJob {
     }
 
     /**
-     * 起日按“最近 N 个交易日”取（§5.6.3 / E2）：优先用 {@code quantpf_calendar_day} 的
-     * {@code is_open=1} 倒推，取不到（无日历或不足 N 天）才退回自然日近似。
+     * 起日按“最近 N 个交易日”取（§5.6.4 ①）：与探针共用
+     * {@link com.quantpf.research.data.calendar.TradingDayWindow}，禁止两处各写一套。
      */
     private String startDate() {
         int n = Math.max(1, properties.getBackfillDays());
-        if (jdbc != null) {
-            try {
-                List<LocalDate> days = jdbc.query("""
-                    SELECT d.market_local_date FROM quantpf_calendar_day d
-                    JOIN quantpf_calendar_def f ON f.pk_id=d.calendar_id
-                    WHERE f.calendar_code='CN_A_SHARE' AND d.is_open=1 AND d.market_local_date<=CURDATE()
-                    ORDER BY d.market_local_date DESC LIMIT ?
-                    """, (rs, i) -> rs.getDate(1).toLocalDate(), n);
-                if (days.size() == n) {
-                    return days.getLast().toString().replace("-", "");
-                }
-            } catch (RuntimeException ex) {
-                LOG.warn("日历取最近 {} 个交易日失败，退回自然日：{}", n, ex.getMessage());
-            }
-        }
-        return LocalDate.now().minusDays(n).toString().replace("-", "");
+        return com.quantpf.research.data.calendar.TradingDayWindow.of(jdbc, n, LocalDate.now()).from()
+            .toString().replace("-", "");
     }
 
     private String endDate() {

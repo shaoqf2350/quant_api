@@ -34,7 +34,16 @@ import static org.mockito.Mockito.when;
  */
 class AgentDataD07BackfillTest {
 
-    private static final String ARGS = "20300102";
+    private static final String CODE = "T940001";
+
+    private static long seedStock(JdbcTemplate jdbc) {
+        long pk = new Snowflake(3, 4).nextId();
+        jdbc.update("INSERT INTO quantpf_instrument(pk_id,id,instrument_code,product_type,market_code,"
+            + "asset_class,exchange_code,instrument_name,currency,status,created_at,updated_at) "
+            + "VALUES (?,?,?,'STOCK','CN_STOCK','STOCK','SSE','T07','CNY','ACTIVE',UTC_TIMESTAMP(3)," 
+            + "UTC_TIMESTAMP(3))", pk, pk, CODE);
+        return pk;
+    }
 
     private static String batchJson(String from, String to) {
         return """
@@ -49,22 +58,24 @@ class AgentDataD07BackfillTest {
         DataSource ds = ds();
         var jdbc = new JdbcTemplate(ds);
         Long before = jdbc.queryForObject("SELECT COALESCE(MAX(pk_id),0) FROM quantpf_market_bar", Long.class);
+        long instPk = seedStock(jdbc);
         var client = mock(TushareClient.class);
         when(client.available()).thenReturn(true);
-        when(client.daily(eq("600000.SH"), anyString(), anyString()))
+        when(client.daily(eq(CODE + ".SH"), anyString(), anyString()))
             .thenReturn(JsonMapper.builder().build().readTree(batchJson("20300102", "20300103")));
         try (SqlSession session = new MybatisSqlSessionFactoryBuilder().build(configuration(ds)).openSession()) {
             var job = job(client, session, jdbc);
-            assertEquals(2, job.backfill(List.of("600000.SH"), "20300101", "20300105"), "首跑写 2 行");
+            assertEquals(2, job.backfill(List.of(CODE + ".SH"), "20300101", "20300105"), "首跑写 2 行");
             session.commit();
             String first = snapshot(jdbc, before);
-            assertEquals(2, job.backfill(List.of("600000.SH"), "20300101", "20300105"), "重跑命中 2 行");
+            assertEquals(2, job.backfill(List.of(CODE + ".SH"), "20300101", "20300105"), "重跑命中 2 行");
             session.commit();
             String second = snapshot(jdbc, before);
             assertEquals(first, second, "重跑不得改动内容");
             System.out.println("EVIDENCE-T04-17 ROWS=2 CONTENT_STABLE=true");
         } finally {
             jdbc.update("DELETE FROM quantpf_market_bar WHERE pk_id>?", before);
+            jdbc.update("DELETE FROM quantpf_instrument WHERE pk_id=?", instPk);
         }
     }
 
@@ -74,22 +85,24 @@ class AgentDataD07BackfillTest {
         DataSource ds = ds();
         var jdbc = new JdbcTemplate(ds);
         Long before = jdbc.queryForObject("SELECT COALESCE(MAX(pk_id),0) FROM quantpf_market_bar", Long.class);
+        long instPk = seedStock(jdbc);
         var client = mock(TushareClient.class);
         when(client.available()).thenReturn(true);
-        when(client.daily(eq("600000.SH"), anyString(), anyString()))
+        when(client.daily(eq(CODE + ".SH"), anyString(), anyString()))
             .thenReturn(JsonMapper.builder().build().readTree(batchJson("20300102", "20300103")));
         try (SqlSession session = new MybatisSqlSessionFactoryBuilder().build(configuration(ds)).openSession()) {
             var job = job(client, session, jdbc);
-            job.backfill(List.of("600000.SH"), "20300101", "20300105");
+            job.backfill(List.of(CODE + ".SH"), "20300101", "20300105");
             session.commit();
             String createdFirst = createdAt(jdbc, before);
-            job.backfill(List.of("600000.SH"), "20300101", "20300105");
+            job.backfill(List.of(CODE + ".SH"), "20300101", "20300105");
             session.commit();
             String createdSecond = createdAt(jdbc, before);
             assertEquals(createdFirst, createdSecond, "created_at 是首次落库时刻，幂等更新不得覆盖");
             System.out.println("EVIDENCE-T04-18 CREATED_AT_STABLE=true");
         } finally {
             jdbc.update("DELETE FROM quantpf_market_bar WHERE pk_id>?", before);
+            jdbc.update("DELETE FROM quantpf_instrument WHERE pk_id=?", instPk);
         }
     }
 
@@ -99,17 +112,18 @@ class AgentDataD07BackfillTest {
         DataSource ds = ds();
         var jdbc = new JdbcTemplate(ds);
         Long before = jdbc.queryForObject("SELECT COALESCE(MAX(pk_id),0) FROM quantpf_market_bar", Long.class);
+        long instPk = seedStock(jdbc);
         var client = mock(TushareClient.class);
         when(client.available()).thenReturn(true);
-        when(client.daily(eq("600000.SH"), anyString(), anyString()))
+        when(client.daily(eq(CODE + ".SH"), anyString(), anyString()))
             .thenReturn(JsonMapper.builder().build().readTree(batchJson("20300102", "20300103")),
                 JsonMapper.builder().build().readTree(batchJson("20300102", "20300103")));
         try (SqlSession session = new MybatisSqlSessionFactoryBuilder().build(configuration(ds)).openSession()) {
             var job = job(client, session, jdbc);
-            job.backfill(List.of("600000.SH"), "20300101", "20300102");
+            job.backfill(List.of(CODE + ".SH"), "20300101", "20300102");
             session.commit();
             long afterFirst = count(jdbc, before);
-            job.backfill(List.of("600000.SH"), "20300101", "20300105");
+            job.backfill(List.of(CODE + ".SH"), "20300101", "20300105");
             session.commit();
             long afterSecond = count(jdbc, before);
             assertEquals(2, afterFirst, "第一批 2 行");
@@ -117,6 +131,7 @@ class AgentDataD07BackfillTest {
             System.out.println("EVIDENCE-T04-19 FIRST_RUN=2 RESUMED=2 DUPLICATE=0");
         } finally {
             jdbc.update("DELETE FROM quantpf_market_bar WHERE pk_id>?", before);
+            jdbc.update("DELETE FROM quantpf_instrument WHERE pk_id=?", instPk);
         }
     }
 

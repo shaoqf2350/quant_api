@@ -18,15 +18,23 @@ import java.util.Set;
 public class MarketSnapshotProvider implements AgentDatasetProvider {
 
     private final JdbcTemplate jdbc;
+    private final int windowDays;
 
     /** 兼容反射实例化测试；生产用下方注入构造器。 */
     public MarketSnapshotProvider() {
-        this.jdbc = null;
+        this(null, 5);
+    }
+
+    public MarketSnapshotProvider(JdbcTemplate jdbc) {
+        this(jdbc, 5);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
-    public MarketSnapshotProvider(JdbcTemplate jdbc) {
+    public MarketSnapshotProvider(JdbcTemplate jdbc,
+                                  @org.springframework.beans.factory.annotation.Value(
+                                      "${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
         this.jdbc = jdbc;
+        this.windowDays = Math.max(1, windowDays);
     }
 
     @Override
@@ -50,12 +58,16 @@ public class MarketSnapshotProvider implements AgentDatasetProvider {
             java.time.LocalDate day = context == null || context.analysisDate() == null
                 || context.analysisDate().isBlank() ? null : java.time.LocalDate.parse(context.analysisDate());
             String upper = day == null ? "9999-12-31 23:59:59" : day + " 23:59:59";
-            String lower = day == null ? "1970-01-01 00:00:00" : day.minusDays(7) + " 00:00:00";
+            String lower = day == null ? "1970-01-01 00:00:00"
+                : com.quantpf.research.data.calendar.TradingDayWindow.of(jdbc, windowDays, day).from()
+                    + " 00:00:00";
             Map<String, Object> row = jdbc.queryForMap("""
-                SELECT COUNT(*) c, MIN(trade_date) mn, MAX(trade_date) mx,
-                       SUM(CASE WHEN turnover_rate IS NULL THEN 1 ELSE 0 END) missing_tr
-                FROM quantpf_market_snapshot
-                WHERE COALESCE(available_at,create_time) BETWEEN ? AND ?
+                SELECT COUNT(*) c, MIN(b.trade_date) mn, MAX(b.trade_date) mx,
+                       SUM(CASE WHEN b.turnover_rate IS NULL AND i.asset_class='STOCK' THEN 1 ELSE 0 END) miss_tr,
+                       SUM(CASE WHEN b.volume_ratio IS NULL AND i.asset_class='STOCK' THEN 1 ELSE 0 END) miss_vr,
+                       SUM(CASE WHEN i.asset_class<>'STOCK' THEN 1 ELSE 0 END) non_stock
+                FROM quantpf_market_snapshot b LEFT JOIN quantpf_instrument i ON i.pk_id=b.instrument_id
+                WHERE COALESCE(b.available_at,b.create_time) BETWEEN ? AND ?
                 """, lower, upper);
             long count = ((Number) row.get("c")).longValue();
             if (count == 0) {
@@ -64,8 +76,11 @@ public class MarketSnapshotProvider implements AgentDatasetProvider {
             java.time.LocalDate from = dateOf(row.get("mn"));
             java.time.LocalDate to = dateOf(row.get("mx"));
             long missingTr = row.get("missing_tr") == null ? 0L : ((Number) row.get("missing_tr")).longValue();
-            return missingTr > 0
-                ? ReadinessProbe.partial(from, to, count, "turnoverRate 本地为空：" + missingTr + " 行", null)
+            long missingVr = row.get("miss_vr") == null ? 0L : ((Number) row.get("miss_vr")).longValue();
+            long nonStock = row.get("non_stock") == null ? 0L : ((Number) row.get("non_stock")).longValue();
+            return (missingTr > 0 || missingVr > 0)
+                ? ReadinessProbe.partial(from, to, count, "个股换手率缺 " + missingTr + " 行、量比缺 "
+                    + missingVr + " 行；指数 " + nonStock + " 行不计", null)
                 : ReadinessProbe.ready(from, to, count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("快照探针失败：" + ex.getClass().getSimpleName());

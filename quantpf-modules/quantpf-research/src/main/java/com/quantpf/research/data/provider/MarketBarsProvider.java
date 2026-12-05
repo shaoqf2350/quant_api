@@ -39,15 +39,23 @@ public class MarketBarsProvider implements AgentDatasetProvider {
         "30m", "30M");
 
     private final JdbcTemplate jdbc;
+    private final int windowDays;
 
     /** 兼容既有连库测试（只测 probe）；生产用下方注入构造器。 */
     public MarketBarsProvider() {
-        this.jdbc = null;
+        this(null, 5);
+    }
+
+    public MarketBarsProvider(JdbcTemplate jdbc) {
+        this(jdbc, 5);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
-    public MarketBarsProvider(JdbcTemplate jdbc) {
+    public MarketBarsProvider(JdbcTemplate jdbc,
+                              @org.springframework.beans.factory.annotation.Value(
+                                  "${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
         this.jdbc = jdbc;
+        this.windowDays = Math.max(1, windowDays);
     }
 
     @Override
@@ -71,13 +79,21 @@ public class MarketBarsProvider implements AgentDatasetProvider {
             java.time.LocalDate day = context == null || context.analysisDate() == null
                 || context.analysisDate().isBlank() ? null : java.time.LocalDate.parse(context.analysisDate());
             String upper = day == null ? "9999-12-31 23:59:59" : day + " 23:59:59";
-            String lower = day == null ? "1970-01-01 00:00:00" : day.minusDays(PROBE_WINDOW_DAYS) + " 00:00:00";
-            // §5.6.3 ②：count/coverage/missing 一律限定同一 asOf 窗口，禁止全表 SUM/COUNT 冒充
+            String lower;
+            if (day == null) {
+                lower = "1970-01-01 00:00:00";
+            } else {
+                // §5.6.4 ①：窗口按最近 N 个交易日（与采集端同键同实现），不是自然日
+                lower = com.quantpf.research.data.calendar.TradingDayWindow.of(jdbc, windowDays, day).from()
+                    + " 00:00:00";
+            }
+            // §5.6.4 ②：缺值只统计 asset_class='STOCK'（指数本无 turnover_rate），指数行单列展示
             Map<String, Object> row = jdbc.queryForMap("""
-                SELECT COUNT(*) c, MIN(bar_time) mn, MAX(bar_time) mx,
-                       SUM(CASE WHEN turnover_rate IS NULL THEN 1 ELSE 0 END) missing_tr
-                FROM quantpf_market_bar
-                WHERE COALESCE(available_at,created_at) BETWEEN ? AND ?
+                SELECT COUNT(*) c, MIN(b.bar_time) mn, MAX(b.bar_time) mx,
+                       SUM(CASE WHEN b.turnover_rate IS NULL AND i.asset_class='STOCK' THEN 1 ELSE 0 END) miss_tr,
+                       SUM(CASE WHEN i.asset_class<>'STOCK' THEN 1 ELSE 0 END) non_stock
+                FROM quantpf_market_bar b LEFT JOIN quantpf_instrument i ON i.pk_id=b.instrument_id
+                WHERE COALESCE(b.available_at,b.created_at) BETWEEN ? AND ?
                 """, lower, upper);
             long count = ((Number) row.get("c")).longValue();
             if (count == 0) {
@@ -85,18 +101,18 @@ public class MarketBarsProvider implements AgentDatasetProvider {
             }
             java.time.LocalDate from = dateOf(row.get("mn"));
             java.time.LocalDate to = dateOf(row.get("mx"));
-            long missingTr = row.get("missing_tr") == null ? 0L : ((Number) row.get("missing_tr")).longValue();
-            return missingTr > 0
-                ? ReadinessProbe.partial(from, to, count,
-                    "turnoverRate 本地缺值（窗口内 market_bar.turnover_rate 为 NULL：" + missingTr + " 行）", null)
+            long missTr = row.get("miss_tr") == null ? 0L : ((Number) row.get("miss_tr")).longValue();
+            long nonStock = row.get("non_stock") == null ? 0L : ((Number) row.get("non_stock")).longValue();
+            return missTr > 0
+                ? ReadinessProbe.partial(from, to, count, "个股换手率缺 " + missTr + " 行；指数 " + nonStock
+                    + " 行不计（指数无 turnover_rate）", null)
                 : ReadinessProbe.ready(from, to, count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("行情探针失败：" + ex.getClass().getSimpleName());
         }
     }
 
-    /** 探针窗口长度（自然日）：与 analysisDate 对齐，覆盖“最近一周”的点时视图。 */
-    private static final int PROBE_WINDOW_DAYS = 7;
+    /** 探针窗口长度取自 {@code backfill-days}，与采集端同键（§5.6.4 ①）。 */
 
     private static java.time.LocalDate dateOf(Object value) {
         if (value == null) {
