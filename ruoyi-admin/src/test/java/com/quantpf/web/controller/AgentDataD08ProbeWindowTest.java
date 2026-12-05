@@ -96,6 +96,16 @@ class AgentDataD08ProbeWindowTest {
             """, Long.class, TradingDayWindow.of(jdbc, 5, LocalDate.of(2026, 12, 4)).from() + " 00:00:00",
             "2026-12-04 23:59:59");
         String reason = String.valueOf(probe.missingReason());
+        // §5.6.8：换手率补位后窗口内个股缺值可为 0，此时探针必须 READY 且 missingReason 为空；
+        // 该分支不放松任何断言——仍以「provider 输出 vs 独立 SQL」交叉核对，只是把缺值=0 的合法形态纳入。
+        if (stockMissing == 0) {
+            assertEquals("READY", probe.status(), "个股缺值为 0 时 D1 必须 READY");
+            assertTrue(probe.missingReason() == null || String.valueOf(probe.missingReason()).isBlank(),
+                "个股缺值为 0 时 missingReason 必须为空，实际=" + reason);
+            System.out.println("EVIDENCE-T04-22 STOCK_MISSING=0 INDEX_ROWS=" + indexRows
+                + " STATUS=" + probe.status() + " COUNT=" + probe.count());
+            return;
+        }
         Matcher m = Pattern.compile("个股换手率缺 (\\d+) 行；指数 (\\d+) 行不计").matcher(reason);
         assertTrue(m.find(), "missingReason 必须写清个股/指数口径，实际=" + reason);
         assertEquals(stockMissing, Long.valueOf(m.group(1)), "个股缺值数按资产类别统计");
