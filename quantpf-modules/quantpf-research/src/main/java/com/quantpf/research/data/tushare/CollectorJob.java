@@ -115,6 +115,38 @@ public class CollectorJob {
     }
 
     /**
+     * 幂等回灌入口（DATA-12）：按标的与日期区间补采个股日线。
+     *
+     * <p>可断点续跑：同一区间重复调用不产生重复行（唯一键命中走更新，且更新分支保留
+     * {@code created_at}），中断后按更小的时间片重入即可。</p>
+     *
+     * @param tsCodes 标的清单（形如 600000.SH）
+     * @param startDate 起日 yyyyMMdd
+     * @param endDate 止日 yyyyMMdd
+     * @return 本次写入/更新行数
+     */
+    public int backfill(List<String> tsCodes, String startDate, String endDate) {
+        if (!properties.isEnabled() || tsCodes == null || tsCodes.isEmpty()
+            || startDate == null || endDate == null) {
+            return 0;
+        }
+        if (!client.available()) {
+            LOG.warn("回灌需要 TUSHARE_TOKEN，已跳过");
+            return 0;
+        }
+        int written = 0;
+        for (String tsCode : tsCodes) {
+            Long instrumentId = resolveInstrument(tsCode, "STOCK");
+            if (instrumentId == null) {
+                LOG.warn("回灌跳过：本地无该标的（asset_class=STOCK）{}", tsCode);
+                continue;
+            }
+            written += collectBars("daily", instrumentId, () -> client.daily(tsCode, startDate, endDate));
+        }
+        return written;
+    }
+
+    /**
      * 采集指数日线（DATA-05 第一批）：只认 {@code asset_class='INDEX'} 的标的。
      *
      * <p>000001.SH 是上证指数、000001.SZ 是平安银行——同码不同所不同资产类，

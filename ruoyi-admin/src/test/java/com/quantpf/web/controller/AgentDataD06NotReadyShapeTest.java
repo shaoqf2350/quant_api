@@ -126,11 +126,11 @@ class AgentDataD06NotReadyShapeTest {
             jdbc.update("""
                 INSERT INTO quantpf_market_bar(pk_id,instrument_id,timeframe,bar_time,open_price,high_price,
                     low_price,close_price,volume,turnover,turnover_rate,adjust_flag,available_at,created_at,source)
-                VALUES (?,?,'DAY','2026-12-01 00:00:00',10,11,9,10.5,100000,1050000,NULL,'none',
-                    '2026-12-01 08:00:00','2026-12-01 08:00:00','tushare')
+                VALUES (?,?,'DAY','2030-01-02 00:00:00',10,11,9,10.5,100000,1050000,NULL,'none',
+                    '2030-01-02 08:00:00','2030-01-02 08:00:00','tushare')
                 """, pk, instrument);
             ProviderSlice slice = new MarketBarsProvider(jdbc).load(new AgentDataRequest("market.bars",
-                "a_share", "600000", "2026-12-05T00:00:00Z", "2026-12-05", null, "2026-12-01", "2026-12-01",
+                "a_share", "600000", "2030-01-05T00:00:00Z", "2030-01-05", null, "2030-01-02", "2030-01-02",
                 null));
             assertEquals("PARTIAL", slice.dataStatus(), "缺 turnoverRate 必须 PARTIAL（不得 READY/NOT_READY）");
             Map<?, ?> data = (Map<?, ?>) slice.data();
@@ -142,8 +142,16 @@ class AgentDataD06NotReadyShapeTest {
             assertNull(bars.get(0).get("turnoverRate"), "缺值必须 null，不得填 0");
             assertTrue(slice.missing().stream().anyMatch(m -> m.reason().contains("turnoverRate")),
                 "缺的字段必须同时进 missing");
+            var probe = new MarketBarsProvider(jdbc)
+                .probe(new com.quantpf.research.data.spi.ProbeContext("market.bars", "a_share", "2030-01-05"));
+            assertNotNull(probe.count(), "D0 探针必须给出 count");
+            assertTrue(probe.count() > 0, "D0 探针 count 必须 > 0");
+            assertNotNull(probe.coverageFrom(), "D0 探针 coverage.from 不得为 null");
+            assertNotNull(probe.coverageTo(), "D0 探针 coverage.to 不得为 null");
             System.out.println("EVIDENCE-D06-3 STATUS=PARTIAL KEYS=" + bars.get(0).size()
                 + " TURNOVER_RATE=null IN_MISSING=true");
+            System.out.println("EVIDENCE-D06-4 D0_D1_COUNT=" + probe.count() + " COVERAGE="
+                + probe.coverageFrom() + "~" + probe.coverageTo() + " PROBE_STATUS=" + probe.status());
         } finally {
             jdbc.update("DELETE FROM quantpf_market_bar WHERE pk_id=?", pk);
         }

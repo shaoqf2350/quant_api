@@ -49,15 +49,40 @@ public class MarketSnapshotProvider implements AgentDatasetProvider {
         try {
             String asOf = context == null || context.analysisDate() == null || context.analysisDate().isBlank()
                 ? "9999-12-31 23:59:59" : context.analysisDate() + " 23:59:59";
-            List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT 1 FROM quantpf_market_snapshot
-                WHERE COALESCE(available_at,create_time)<=? LIMIT 1
+            Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) c, MIN(trade_date) mn, MAX(trade_date) mx,
+                       SUM(CASE WHEN turnover_rate IS NULL THEN 1 ELSE 0 END) missing_tr
+                FROM quantpf_market_snapshot WHERE COALESCE(available_at,create_time)<=?
                 """, asOf);
-            return rows.isEmpty() ? ReadinessProbe.notReady("本地快照表无可用数据")
-                : ReadinessProbe.ready(null, null, null, null);
+            long count = ((Number) row.get("c")).longValue();
+            if (count == 0) {
+                return ReadinessProbe.notReady("无数据源：quantpf_market_snapshot 0 行（daily_basic 未采集）");
+            }
+            java.time.LocalDate from = dateOf(row.get("mn"));
+            java.time.LocalDate to = dateOf(row.get("mx"));
+            long missingTr = row.get("missing_tr") == null ? 0L : ((Number) row.get("missing_tr")).longValue();
+            return missingTr > 0
+                ? ReadinessProbe.partial(from, to, count, "turnoverRate 本地为空：" + missingTr + " 行", null)
+                : ReadinessProbe.ready(from, to, count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("快照探针失败：" + ex.getClass().getSimpleName());
         }
+    }
+
+    private static java.time.LocalDate dateOf(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime().toLocalDate();
+        }
+        if (value instanceof java.time.LocalDateTime ldt) {
+            return ldt.toLocalDate();
+        }
+        if (value instanceof java.time.LocalDate ld) {
+            return ld;
+        }
+        return java.time.LocalDate.parse(String.valueOf(value).substring(0, 10));
     }
 
     @Override

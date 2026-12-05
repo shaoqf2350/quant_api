@@ -309,7 +309,7 @@ class AgentDataT04Test {
             + "AND CHAR_LENGTH(CAST(pk_id AS CHAR))=19 LIMIT 1", Long.class);
         Assumptions.assumeTrue(instrument != null, "无 instrument");
         long pk = new Snowflake(15, 7).nextId();
-        LocalDateTime barTime = LocalDateTime.of(2026, 12, 1, 0, 0);
+        LocalDateTime barTime = LocalDateTime.of(2030, 1, 2, 0, 0);
         try (SqlSession session = new MybatisSqlSessionFactoryBuilder()
             .build(configuration(ds)).openSession()) {
             MarketBarMapper mapper = mapperOf(ds, session);
@@ -324,19 +324,19 @@ class AgentDataT04Test {
             bar.setClosePrice(new BigDecimal("1.5"));
             bar.setVolume(new BigDecimal("100"));
             bar.setTurnover(new BigDecimal("150"));
-            bar.setAvailableAt(LocalDateTime.of(2026, 12, 1, 8, 0));
+            bar.setAvailableAt(LocalDateTime.of(2030, 1, 2, 8, 0));
             bar.setAdjustFlag("none");
             bar.setSource("tushare");
-            bar.setCreatedAt(LocalDateTime.of(2026, 12, 1, 8, 0));
+            bar.setCreatedAt(LocalDateTime.of(2030, 1, 2, 8, 0));
             mapper.insert(bar);
             session.commit();
 
             String stored = jdbc.queryForObject(
                 "SELECT DATE_FORMAT(bar_time,'%Y-%m-%d %H:%i:%s') FROM quantpf_market_bar WHERE pk_id=?",
                 String.class, pk);
-            long drift = Math.abs(Duration.between(LocalDateTime.of(2026, 12, 1, 0, 0),
+            long drift = Math.abs(Duration.between(LocalDateTime.of(2030, 1, 2, 0, 0),
                 LocalDateTime.parse(stored.replace(' ', 'T'))).getSeconds());
-            assertEquals("2026-12-01 00:00:00", stored, "bar_time 被时区漂移");
+            assertEquals("2030-01-02 00:00:00", stored, "bar_time 被时区漂移");
             assertEquals(0, drift, "漂移必须为 0 秒");
             System.out.println("EVIDENCE-T04-7 BAR_TIME='" + stored + "' DRIFT=" + drift);
         } finally {

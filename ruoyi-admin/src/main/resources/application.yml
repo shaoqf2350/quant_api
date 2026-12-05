@@ -216,6 +216,12 @@ quantpf:
         instruments: ${QUANTPF_COLLECTOR_INSTRUMENTS:}
         # 指数标的：走 index_daily，只落 asset_class='INDEX'，为空即不采
         index-instruments: ${QUANTPF_COLLECTOR_INDEX_INSTRUMENTS:}
+        # 回灌入口（DATA-12）：按区间幂等补采，可断点续跑；默认关闭
+        backfill:
+          enabled: ${QUANTPF_COLLECTOR_BACKFILL_ENABLED:false}
+          symbols: ${QUANTPF_COLLECTOR_BACKFILL_SYMBOLS:}
+          start: ${QUANTPF_COLLECTOR_BACKFILL_START:}
+          end: ${QUANTPF_COLLECTOR_BACKFILL_END:}
     # TA-1 批次派发（阶段 2）。默认关闭：关闭时不装配网关/worker，dispatch 走既有按 subject 分支。
     seminar:
       # 旧 Dify 回调入口（与 TA PS-2 共用同一 path，两者只能开一个）
