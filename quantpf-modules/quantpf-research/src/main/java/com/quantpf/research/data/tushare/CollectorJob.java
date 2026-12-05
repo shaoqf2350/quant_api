@@ -179,7 +179,19 @@ public class CollectorJob {
             return 0;
         }
         String date = tradeDate.format(COMPACT_DATE);
-        JsonNode resp = client.dailyBasic(date);
+        JsonNode resp;
+        try {
+            resp = client.dailyBasic(date);
+        } catch (com.quantpf.research.data.spi.DatasetNotReadyException ex) {
+            // 客户端在 code!=0 时已原样 WARN 过 msg（如 40203 频率超限），这里再记录一次调用口径后返回 0
+            LOG.warn("daily_basic 调用被拒，按 0 行返回：api=daily_basic msg={}", ex.getMessage());
+            return 0;
+        }
+        int bizCode = resp.path("code").asInt(0);
+        if (bizCode != 0) {
+            LOG.warn("daily_basic 返回业务码 {}：msg={}", bizCode, resp.path("msg").asString(""));
+            return 0;
+        }
         JsonNode data = resp.path("data");
         JsonNode fields = data.path("fields");
         int tsIdx = -1;
@@ -224,7 +236,7 @@ public class CollectorJob {
                 continue;
             }
             updated += n;
-            closedIssues += closeSynthIssues(tsCode);
+            closedIssues += closeSynthIssues(tsCode, instrumentId);
         }
         LOG.info("换手率回填完成：date={} updated={} closedIssues={}", date, updated, closedIssues);
         return updated;
@@ -248,16 +260,23 @@ public class CollectorJob {
         return result;
     }
 
-    /** 覆盖成功后关闭该标的的 SYNTH 换手率 DQ 记录。 */
-    private int closeSynthIssues(String tsCode) {
+    /**
+     * 覆盖成功后关闭该标的的 SYNTH 换手率 DQ 记录。
+     *
+     * <p>R21：1 条 DQ 可能覆盖多个交易日，只有该标的已无 SYNTH 残留才允许关闭；
+     * 否则补 1 天就把整条记录置 CLOSED，剩余天仍是合成值却已"合格"。</p>
+     */
+    private int closeSynthIssues(String tsCode, Long instrumentId) {
         String code = tsCode.contains(".") ? tsCode.substring(0, tsCode.indexOf('.')) : tsCode;
         return jdbc.update("""
             UPDATE quantpf_data_quality_issue
                SET issue_status='CLOSED', quality_status='AVAILABLE',
-                   action_taken='daily_basic 真值覆盖，pit_version 已置 NULL',
+                   action_taken='daily_basic 真值覆盖，pit_version 已置 NULL；已无 SYNTH 残留',
                    update_time=CURRENT_TIMESTAMP
              WHERE issue_code LIKE ? AND issue_status<>'CLOSED'
-            """, "DQ-SYNTH-TR-" + code + "-%");
+               AND NOT EXISTS (SELECT 1 FROM quantpf_market_bar b
+                                WHERE b.instrument_id=? AND b.pit_version LIKE 'SYNTH-%')
+            """, "DQ-SYNTH-TR-" + code + "-%", instrumentId);
     }
 
     /**
