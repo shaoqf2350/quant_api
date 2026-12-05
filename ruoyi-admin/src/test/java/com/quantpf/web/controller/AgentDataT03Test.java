@@ -90,13 +90,10 @@ class AgentDataT03Test {
         DataSource ds = ds();
         var jdbc = new JdbcTemplate(ds);
         var provider = new MarketContextProvider(jdbc);
-        Integer bench = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM quantpf_instrument WHERE instrument_code='000300'", Integer.class);
-        Assumptions.assumeTrue(bench == 0, "库里已有 000300，跳过 seed 分支");
-
-        var request = new AgentDataRequest("market.context", "a_share", null,
-            "2026-12-05T00:00:00Z", "2026-12-05", null, null, null, null);
-        ProviderSlice empty = provider.load(request);
+        // §5.6.3 ③：Assumptions 只许用于环境缺失；空态改用 1990 时点（任何真实基准都无该年数据）
+        var emptyRequest = new AgentDataRequest("market.context", "a_share", null,
+            "1990-01-01T00:00:00Z", "1990-01-01", null, null, null, null);
+        ProviderSlice empty = provider.load(emptyRequest);
         assertEquals("NOT_READY", empty.dataStatus());
         assertFalse(empty.missing().isEmpty());
         @SuppressWarnings("unchecked")
@@ -107,32 +104,35 @@ class AgentDataT03Test {
         System.out.println("EVIDENCE-T03-3 EMPTY=NOT_READY KEYS=6");
 
         long pk = new Snowflake(13, 7).nextId();
+        String benchCode = "T" + Long.toString(pk).substring(Long.toString(pk).length() - 6);
         try {
             jdbc.update("""
                 INSERT INTO quantpf_instrument(pk_id,id,instrument_code,product_type,market_code,asset_class,
                     exchange_code,instrument_name,currency,status,created_at,updated_at)
-                VALUES (?,?,'000300','INDEX','CN_STOCK','INDEX','SSE','沪深300','CNY','ACTIVE',UTC_TIMESTAMP(3),
+                VALUES (?,?,?,'INDEX','CN_STOCK','INDEX','SSE','TMP-BENCH','CNY','ACTIVE',UTC_TIMESTAMP(3),
                     UTC_TIMESTAMP(3))
-                """, pk, pk);
+                """, pk, pk, benchCode);
             jdbc.update("""
                 INSERT INTO quantpf_market_bar(pk_id,instrument_id,timeframe,bar_time,open_price,high_price,
                     low_price,close_price,volume,turnover,adjust_flag,available_at,created_at,source)
-                VALUES (?,?,'DAY','2026-12-01 00:00:00',100,100,100,100,100,150,'none','2026-12-01 08:00:00',
-                    '2026-12-01 08:00:00','tushare')
+                VALUES (?,?,'DAY','2030-01-02 00:00:00',100,100,100,100,100,150,'none','2030-01-02 00:00:00',
+                    '2030-01-02 00:00:00','tushare')
                 """, pk + 1, pk);
             jdbc.update("""
                 INSERT INTO quantpf_market_bar(pk_id,instrument_id,timeframe,bar_time,open_price,high_price,
                     low_price,close_price,volume,turnover,adjust_flag,available_at,created_at,source)
-                VALUES (?,?,'DAY','2026-12-02 00:00:00',110,110,110,110,100,150,'none','2026-12-02 08:00:00',
-                    '2026-12-02 08:00:00','tushare')
+                VALUES (?,?,'DAY','2030-01-03 00:00:00',110,110,110,110,100,150,'none','2030-01-03 00:00:00',
+                    '2030-01-03 00:00:00','tushare')
                 """, pk + 2, pk);
+            var request = new AgentDataRequest("market.context", "a_share", null,
+                "2030-01-05T00:00:00Z", "2030-01-05", null, null, null, null, benchCode);
             ProviderSlice slice = provider.load(request);
             @SuppressWarnings("unchecked")
             Map<String, Object> data = (Map<String, Object>) slice.data();
             @SuppressWarnings("unchecked")
             Map<String, Object> benchmark = (Map<String, Object>) data.get("benchmark");
             assertEquals("PARTIAL", slice.dataStatus());
-            assertEquals("000300", benchmark.get("code"));
+            assertEquals(benchCode, benchmark.get("code"));
             assertEquals(0.1, ((Number) benchmark.get("returns")).doubleValue(), 1e-9);
             System.out.println("EVIDENCE-T03-3 SEEDED=PARTIAL BENCHMARK=" + benchmark.get("code")
                 + " RET=" + benchmark.get("returns"));

@@ -68,13 +68,17 @@ public class MarketBarsProvider implements AgentDatasetProvider {
     @Override
     public ReadinessProbe probe(ProbeContext context) {
         try {
-            String asOf = context == null || context.analysisDate() == null || context.analysisDate().isBlank()
-                ? "9999-12-31 23:59:59" : context.analysisDate() + " 23:59:59";
+            java.time.LocalDate day = context == null || context.analysisDate() == null
+                || context.analysisDate().isBlank() ? null : java.time.LocalDate.parse(context.analysisDate());
+            String upper = day == null ? "9999-12-31 23:59:59" : day + " 23:59:59";
+            String lower = day == null ? "1970-01-01 00:00:00" : day.minusDays(PROBE_WINDOW_DAYS) + " 00:00:00";
+            // §5.6.3 ②：count/coverage/missing 一律限定同一 asOf 窗口，禁止全表 SUM/COUNT 冒充
             Map<String, Object> row = jdbc.queryForMap("""
                 SELECT COUNT(*) c, MIN(bar_time) mn, MAX(bar_time) mx,
                        SUM(CASE WHEN turnover_rate IS NULL THEN 1 ELSE 0 END) missing_tr
-                FROM quantpf_market_bar WHERE COALESCE(available_at,created_at)<=?
-                """, asOf);
+                FROM quantpf_market_bar
+                WHERE COALESCE(available_at,created_at) BETWEEN ? AND ?
+                """, lower, upper);
             long count = ((Number) row.get("c")).longValue();
             if (count == 0) {
                 return ReadinessProbe.notReady("无数据源：quantpf_market_bar 0 行（未采集）");
@@ -84,12 +88,15 @@ public class MarketBarsProvider implements AgentDatasetProvider {
             long missingTr = row.get("missing_tr") == null ? 0L : ((Number) row.get("missing_tr")).longValue();
             return missingTr > 0
                 ? ReadinessProbe.partial(from, to, count,
-                    "turnoverRate 本地缺值（market_bar.turnover_rate 为 NULL：" + missingTr + " 行）", null)
+                    "turnoverRate 本地缺值（窗口内 market_bar.turnover_rate 为 NULL：" + missingTr + " 行）", null)
                 : ReadinessProbe.ready(from, to, count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("行情探针失败：" + ex.getClass().getSimpleName());
         }
     }
+
+    /** 探针窗口长度（自然日）：与 analysisDate 对齐，覆盖“最近一周”的点时视图。 */
+    private static final int PROBE_WINDOW_DAYS = 7;
 
     private static java.time.LocalDate dateOf(Object value) {
         if (value == null) {

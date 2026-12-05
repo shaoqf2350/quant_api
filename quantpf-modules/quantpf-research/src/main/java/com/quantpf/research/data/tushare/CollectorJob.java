@@ -233,8 +233,28 @@ public class CollectorJob {
         return client.indexDaily(tsCode, startDate(), endDate());
     }
 
+    /**
+     * 起日按“最近 N 个交易日”取（§5.6.3 / E2）：优先用 {@code quantpf_calendar_day} 的
+     * {@code is_open=1} 倒推，取不到（无日历或不足 N 天）才退回自然日近似。
+     */
     private String startDate() {
-        return LocalDate.now().minusDays(properties.getBackfillDays()).toString().replace("-", "");
+        int n = Math.max(1, properties.getBackfillDays());
+        if (jdbc != null) {
+            try {
+                List<LocalDate> days = jdbc.query("""
+                    SELECT d.market_local_date FROM quantpf_calendar_day d
+                    JOIN quantpf_calendar_def f ON f.pk_id=d.calendar_id
+                    WHERE f.calendar_code='CN_A_SHARE' AND d.is_open=1 AND d.market_local_date<=CURDATE()
+                    ORDER BY d.market_local_date DESC LIMIT ?
+                    """, (rs, i) -> rs.getDate(1).toLocalDate(), n);
+                if (days.size() == n) {
+                    return days.getLast().toString().replace("-", "");
+                }
+            } catch (RuntimeException ex) {
+                LOG.warn("日历取最近 {} 个交易日失败，退回自然日：{}", n, ex.getMessage());
+            }
+        }
+        return LocalDate.now().minusDays(n).toString().replace("-", "");
     }
 
     private String endDate() {
@@ -264,6 +284,11 @@ public class CollectorJob {
             LocalDateTime fetchedAt = LocalDateTime.now(ZoneOffset.UTC);
             for (JsonNode row : items) {
                 MarketBar bar = mapper.toMarketBar(fields, row, instrumentId, fetchedAt);
+                // §5.6.3 ①：available_at 是“数据可见时刻”，日线即当日 bar_time；
+                // 采集时刻只属于 created_at（TypeHandler 写 UTC 审计时间），二者禁止互替。
+                if (bar.getBarTime() != null) {
+                    bar.setAvailableAt(bar.getBarTime());
+                }
                 MarketBar existing = barMapper.selectOne(new QueryWrapper<MarketBar>()
                     .eq("instrument_id", bar.getInstrumentId())
                     .eq("timeframe", bar.getTimeframe())

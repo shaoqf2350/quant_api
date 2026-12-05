@@ -59,6 +59,11 @@ class AgentDataD05CollectorTest {
         """;
 
     /** 2030 独立窗口：真实样本只覆盖 2026-11-27..2026-12-04，此处不得与之重叠。 */
+    private static final String OHLCV_2030_TWO = """
+        {"code":0,"data":{"fields":["trade_date","open","high","low","close","vol","amount"],
+          "items":[["20300103","10","11","9","10.5","1000","10500"]]}}
+        """;
+
     private static final String OHLCV_2030 = """
         {"code":0,"data":{"fields":["trade_date","open","high","low","close","vol","amount"],
           "items":[["20300102","10","11","9","10.5","1000","10500"]]}}
@@ -187,9 +192,9 @@ class AgentDataD05CollectorTest {
             var client = mock(TushareClient.class);
             when(client.available()).thenReturn(true);
             when(client.indexDaily(eq("000905.SH"), anyString(), anyString()))
-                .thenReturn(JsonMapper.builder().build().readTree(OHLCV_ONE));
+                .thenReturn(JsonMapper.builder().build().readTree(OHLCV_2030));
             when(client.indexDaily(eq("000001.SH"), anyString(), anyString()))
-                .thenReturn(JsonMapper.builder().build().readTree(OHLCV_ONE));
+                .thenReturn(JsonMapper.builder().build().readTree(OHLCV_2030));
             var props = new CollectorProperties();
             props.setEnabled(true);
             props.setIndexInstruments(List.of("000905.SH", "000001.SH"));
@@ -202,11 +207,11 @@ class AgentDataD05CollectorTest {
                 session.commit();
 
                 long indexRows = count(jdbc, "SELECT COUNT(*) FROM quantpf_market_bar "
-                    + "WHERE bar_time='2026-12-01 00:00:00' AND pk_id>" + barPkBefore
+                    + "WHERE bar_time='2030-01-02 00:00:00' AND pk_id>" + barPkBefore
                     + " AND instrument_id IN (" + hs300 + "," + sseComposite + ")");
                 assertEquals(2, indexRows);
                 assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM quantpf_market_bar "
-                    + "WHERE bar_time='2026-12-01 00:00:00' AND pk_id>" + barPkBefore
+                    + "WHERE bar_time='2030-01-02 00:00:00' AND pk_id>" + barPkBefore
                     + " AND instrument_id=" + szseStock),
                     "上证指数行情不得写到同码个股（000001.SZ）");
                 assertEquals("INDEX", jdbc.queryForObject(
@@ -216,12 +221,12 @@ class AgentDataD05CollectorTest {
                 // 反向用例（T04-9 的镜像）：把 000001.SH 当个股采，必须因“SSE 无该 STOCK”整条跳过，
                 // 且不得把 2026-12-02 这行写进同码指数（否则说明 asset_class 过滤被绕过）
                 when(client.daily(eq("000001.SH"), anyString(), anyString()))
-                    .thenReturn(JsonMapper.builder().build().readTree(OHLCV_TWO));
+                    .thenReturn(JsonMapper.builder().build().readTree(OHLCV_2030_TWO));
                 props.setInstruments(List.of("000001.SH"));
                 props.setIndexInstruments(List.of());
                 assertEquals(0, job.run(), "000001.SH 不是 STOCK，必须跳过");
                 assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM quantpf_market_bar "
-                        + "WHERE bar_time='2026-12-02 00:00:00' AND instrument_id IN (" + hs300 + ","
+                        + "WHERE bar_time='2030-01-03 00:00:00' AND instrument_id IN (" + hs300 + ","
                         + sseComposite + ")"),
                     "STOCK 采集不得落到指数标的上");
 

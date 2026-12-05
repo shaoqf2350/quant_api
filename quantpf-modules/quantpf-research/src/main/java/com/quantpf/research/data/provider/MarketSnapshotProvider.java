@@ -47,13 +47,16 @@ public class MarketSnapshotProvider implements AgentDatasetProvider {
     @Override
     public ReadinessProbe probe(ProbeContext context) {
         try {
-            String asOf = context == null || context.analysisDate() == null || context.analysisDate().isBlank()
-                ? "9999-12-31 23:59:59" : context.analysisDate() + " 23:59:59";
+            java.time.LocalDate day = context == null || context.analysisDate() == null
+                || context.analysisDate().isBlank() ? null : java.time.LocalDate.parse(context.analysisDate());
+            String upper = day == null ? "9999-12-31 23:59:59" : day + " 23:59:59";
+            String lower = day == null ? "1970-01-01 00:00:00" : day.minusDays(7) + " 00:00:00";
             Map<String, Object> row = jdbc.queryForMap("""
                 SELECT COUNT(*) c, MIN(trade_date) mn, MAX(trade_date) mx,
                        SUM(CASE WHEN turnover_rate IS NULL THEN 1 ELSE 0 END) missing_tr
-                FROM quantpf_market_snapshot WHERE COALESCE(available_at,create_time)<=?
-                """, asOf);
+                FROM quantpf_market_snapshot
+                WHERE COALESCE(available_at,create_time) BETWEEN ? AND ?
+                """, lower, upper);
             long count = ((Number) row.get("c")).longValue();
             if (count == 0) {
                 return ReadinessProbe.notReady("无数据源：quantpf_market_snapshot 0 行（daily_basic 未采集）");
