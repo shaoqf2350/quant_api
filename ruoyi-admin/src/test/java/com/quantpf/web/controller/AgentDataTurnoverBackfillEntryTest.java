@@ -180,4 +180,42 @@ class AgentDataTurnoverBackfillEntryTest {
             cleanup(jdbc, stockPk, "T33ST");
         }
     }
+
+    @Test
+    @DisplayName("T04-34 一条 DQ 覆盖两天：补第 1 天仍 OPEN，补第 2 天且无 SYNTH 残留才 CLOSED")
+    void issueClosesOnlyWhenNoSynthLeft() {
+        DataSource ds = ds();
+        var jdbc = new JdbcTemplate(ds);
+        long stockPk = seedStock(jdbc, "T34ST", "STOCK");
+        seedBar(jdbc, stockPk, DAY.atTime(15, 0), "SYNTH-TR-TEST");
+        seedBar(jdbc, stockPk, LEGACY_DAY.atTime(15, 0), "SYNTH-TR-TEST");
+        seedIssue(jdbc, "T34ST", "20300102");
+        var client = mock(TushareClient.class);
+        when(client.available()).thenReturn(true);
+        when(client.dailyBasic("20300102")).thenReturn(turnoverJson("T34ST.SH", 3.1));
+        when(client.dailyBasic("20300103")).thenReturn(turnoverJson("T34ST.SH", 4.2));
+        try {
+            assertEquals(1, job(jdbc, client, limiter()).backfillTurnover(DAY), "先补第 1 天");
+            assertEquals("OPEN", issueStatus(jdbc, "DQ-SYNTH-TR-T34ST-20300102"),
+                "仍有 SYNTH 残留时 DQ 必须保持 OPEN");
+            assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM quantpf_market_bar WHERE instrument_id=? AND pit_version LIKE 'SYNTH-%'",
+                Integer.class, stockPk), "此时应剩 1 行合成占位");
+
+            assertEquals(1, job(jdbc, client, limiter()).backfillTurnover(LEGACY_DAY), "再补第 2 天");
+            assertEquals("CLOSED", issueStatus(jdbc, "DQ-SYNTH-TR-T34ST-20300102"),
+                "无 SYNTH 残留后才允许 CLOSED");
+            assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM quantpf_market_bar WHERE instrument_id=? AND pit_version LIKE 'SYNTH-%'",
+                Integer.class, stockPk), "SYNTH 残留必须为 0");
+            System.out.println("EVIDENCE-T04-34 DAY1_OPEN=true DAY2_CLOSED=true SYNTH_LEFT=0");
+        } finally {
+            cleanup(jdbc, stockPk, "T34ST");
+        }
+    }
+
+    private static String issueStatus(JdbcTemplate jdbc, String issueCode) {
+        return jdbc.queryForObject(
+            "SELECT issue_status FROM quantpf_data_quality_issue WHERE issue_code=?", String.class, issueCode);
+    }
 }
