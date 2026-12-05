@@ -3,13 +3,16 @@
  *
  * 26 条 POST 路径集中在此文件：1 条 readiness + 25 个数据集接口。
  * 禁止在视图或其它模块里硬编码路径字符串。
+ *
+ * 重要：这 26 条是**机器契约**（HMAC + IP 白名单），浏览器不得直接请求；
+ * 页面只允许调用 ADMIN_READINESS_PATH（后台只读，Bearer token + 权限点）。
  */
 export const API_BASE = '/api/quant/agent/data/v1'
 
-/** D0 就绪视图（26 个 dataset 的 dataStatus 矩阵） */
+/** D0 就绪视图（机器契约，仅 TA/服务器调用，浏览器禁用） */
 export const READINESS_PATH = `${API_BASE}/readiness`
 
-/** D1–D25 数据接口：dataset 名 → 相对路径 */
+/** D1–D25 数据接口（机器契约，仅 TA/服务器调用，浏览器禁用） */
 export const DATASET_PATHS = Object.freeze({
   'market.bars': `${API_BASE}/market/bars`,
   'market.snapshot': `${API_BASE}/market/snapshot`,
@@ -38,8 +41,17 @@ export const DATASET_PATHS = Object.freeze({
   'reference.trading-constraints': `${API_BASE}/reference/trading-constraints`
 })
 
-/** 26 条 POST 路径（D0 + D1–D25），顺序与 §5.10 卡片一致 */
+/** 26 条机器契约 POST 路径（D0 + D1–D25），仅供契约校验对照，浏览器不请求 */
 export const ALL_POST_PATHS = Object.freeze([READINESS_PATH, ...Object.values(DATASET_PATHS)])
+
+/**
+ * 后台只读就绪视图（浏览器唯一入口）。
+ * 与 D0 同形，但走 {code,data} 通用壳 + Bearer token + quant:data:readiness 权限。
+ */
+export const ADMIN_READINESS_PATH = '/api/quant/data/readiness'
 
 /** 治理侧 DQ 分页（admin token，非 agent 契约） */
 export const DQ_PAGE_PATH = '/api/quant/data/quality/page'
+
+/** 登录（取 admin token；与既有后台同一鉴权，不新造） */
+export const LOGIN_PATH = '/auth/login'

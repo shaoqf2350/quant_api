@@ -19,6 +19,7 @@
       <template #header>
         DQ 列表（OPEN 优先）
         <span class="dq-open">dq_open = {{ dqOpen }}</span>
+        <span v-if="synthRows > 0" class="synth-count">SYNTH_ROWS = {{ synthRows }}</span>
       </template>
       <el-alert v-if="dqError" :title="`DQ 接口未通：${dqError.code}`" :description="dqError.message"
                 type="warning" :closable="false" show-icon />
@@ -26,14 +27,17 @@
                 :row-class-name="rowClass">
         <el-table-column prop="issueCode" label="issue_code" min-width="240" />
         <el-table-column prop="dimension" label="dimension" width="150" />
-        <el-table-column prop="issueStatusText" label="issue_status" width="120" />
-        <el-table-column prop="qualityStatusText" label="quality_status" width="140" />
+        <el-table-column prop="issueStatus" label="issue_status" width="120" />
+        <el-table-column prop="qualityStatus" label="quality_status" width="150" />
         <el-table-column prop="severity" label="severity" width="100" />
         <el-table-column prop="actionTaken" label="action_taken" min-width="260" />
       </el-table>
       <p class="hint">
-        高亮规则：issue_code 含 <code>SYNTH</code> 的行标为合成占位（<code>pit_version LIKE 'SYNTH-%'</code> 的同源问题）。
-        说明：K 线 VO 未暴露 pit_version，故行级高亮以 DQ 记录为准，未伪造行数据。
+        高亮规则：issue_code 含 <code>SYNTH</code> 的行标为合成占位（对应
+        <code>pit_version LIKE 'SYNTH-%'</code> 的换手率占位数据，待会员开通后用 daily_basic 换真）。
+      </p>
+      <p class="summary" v-if="summary">
+        <span class="evidence">EVIDENCE-UI-MONITOR STATUS={{ summary.status }} DQ_OPEN={{ dqOpen }} SYNTH_ROWS={{ synthRows }}</span>
       </p>
     </el-card>
   </section>
@@ -42,8 +46,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { DQ_PAGE_PATH, READINESS_PATH } from '@/api/endpoints'
-import { getJson, postJson } from '@/api/http'
+import { ADMIN_READINESS_PATH, DQ_PAGE_PATH } from '@/api/endpoints'
+import { getJson, currentToken } from '@/api/http'
 
 const counts = ref({ READY: 0, PARTIAL: 0, NOT_READY: 0, total: 0 })
 const dataStatus = ref('—')
@@ -51,7 +55,9 @@ const readinessError = ref(null)
 const dqRows = ref([])
 const dqError = ref(null)
 const dqOpen = ref(0)
+const synthRows = ref(0)
 const loading = ref(false)
+const summary = ref(null)
 
 const countList = computed(() => [
   { status: 'READY', value: counts.value.READY },
@@ -64,7 +70,7 @@ function rowClass({ row }) {
 }
 
 async function loadReadiness() {
-  const result = await postJson(READINESS_PATH, {
+  const result = await getJson(ADMIN_READINESS_PATH, {
     market: 'a_share',
     asOf: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     analysisDate: new Date().toISOString().slice(0, 10)
@@ -74,9 +80,9 @@ async function loadReadiness() {
     return
   }
   readinessError.value = null
-  const body = result.body || {}
-  dataStatus.value = body.dataStatus || '—'
-  const list = body.data?.datasets || []
+  const d0 = result.body?.data || {}
+  dataStatus.value = d0.dataStatus || '—'
+  const list = d0.data?.datasets || []
   const acc = { READY: 0, PARTIAL: 0, NOT_READY: 0 }
   list.forEach((item) => {
     if (acc[item.status] !== undefined) {
@@ -94,17 +100,27 @@ async function loadDq() {
     dqError.value = { code: result.code, message: result.message }
     dqRows.value = []
     dqOpen.value = 0
+    synthRows.value = 0
     return
   }
   dqError.value = null
   const page = result.body?.data || {}
   dqRows.value = page.rows || []
   dqOpen.value = typeof page.total === 'number' ? page.total : dqRows.value.length
+  synthRows.value = dqRows.value.filter((row) => row.issueCode?.includes('SYNTH')).length
 }
 
-onMounted(() => {
-  loadReadiness()
-  loadDq()
+onMounted(async () => {
+  if (!currentToken()) {
+    readinessError.value = { code: '401', message: '缺少 Admin-Token：请先在顶栏登录或用 token 注入' }
+    dqError.value = { code: '401', message: '缺少 Admin-Token：请先在顶栏登录或用 token 注入' }
+    return
+  }
+  await loadReadiness()
+  await loadDq()
+  summary.value = {
+    status: dqOpen.value > 0 || counts.value.total > 0 ? 'DATA' : 'EMPTY'
+  }
 })
 </script>
 
@@ -114,7 +130,10 @@ onMounted(() => {
 .counts { display: flex; gap: 20px; align-items: center; }
 .count-item { font-size: 13px; color: #606266; }
 .dq-open { margin-left: 12px; font-size: 12px; color: #e6a23c; }
+.synth-count { margin-left: 12px; font-size: 12px; color: #e6a23c; font-weight: 600; }
 .table { width: 100%; }
 :deep(.synth-row) { background: rgba(230, 162, 60, 0.18) !important; }
 .hint { font-size: 12px; color: #909399; }
+.summary { margin: 8px 0 0; }
+.evidence { color: #67c23a; font-weight: 600; font-size: 12px; }
 </style>

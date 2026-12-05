@@ -6,19 +6,24 @@
         <el-input v-model="form.market" style="width: 120px" />
       </el-form-item>
       <el-form-item label="asOf">
-        <el-input v-model="form.asOf" style="width: 220px" placeholder="2026-12-06T09:30:00Z" />
+        <el-input v-model="form.asOf" style="width: 220px" placeholder="2026-12-05T00:00:00Z" />
       </el-form-item>
       <el-form-item label="analysisDate">
         <el-input v-model="form.analysisDate" style="width: 140px" placeholder="2026-12-05" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" :loading="loading" @click="load">拉取真实接口</el-button>
+        <el-button type="primary" :loading="loading" @click="load">刷新</el-button>
       </el-form-item>
     </el-form>
 
     <el-alert v-if="error" :title="`接口未通：${error.code}`" :description="error.message"
               type="warning" :closable="false" show-icon class="alert" />
 
+    <p class="summary" v-if="summary">
+      dataStatus={{ summary.dataStatus }} · datasets={{ rows.length }} · READY={{ summary.ready }}
+      · PARTIAL={{ summary.partial }} · NOT_READY={{ summary.notReady }}
+      <span class="evidence">EVIDENCE-UI-AUDIT STATUS={{ summary.status }} DATASETS={{ rows.length }} READY={{ summary.ready }} PARTIAL={{ summary.partial }} NOT_READY={{ summary.notReady }}</span>
+    </p>
     <el-table :data="rows" v-loading="loading" empty-text="暂无数据（接口未通或尚未返回）" class="table"
               row-key="name" :expand-row-keys="expandedKeys" @expand-change="onExpand">
       <el-table-column type="expand">
@@ -27,7 +32,7 @@
             <p><strong>missingReason</strong>：{{ row.missingReason || '（空）' }}</p>
             <p><strong>coverage</strong>：{{ row.coverage?.from || '—' }} ~ {{ row.coverage?.to || '—' }}</p>
             <p><strong>count</strong>：{{ row.count }}</p>
-            <p><strong>路径</strong>：{{ pathOf(row.name) }}</p>
+            <p><strong>机器契约路径（仅 TA 可调）</strong>：{{ pathOf(row.name) }}</p>
           </div>
         </template>
       </el-table-column>
@@ -45,17 +50,15 @@
       </el-table-column>
     </el-table>
 
-    <p class="summary" v-if="summary">
-      dataStatus={{ summary.dataStatus }} · datasets={{ rows.length }} · ok={{ summary.ok }}
-    </p>
+
   </section>
 </template>
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { DATASET_PATHS, READINESS_PATH } from '@/api/endpoints'
-import { postJson } from '@/api/http'
+import { ADMIN_READINESS_PATH, DATASET_PATHS } from '@/api/endpoints'
+import { getJson, currentToken } from '@/api/http'
 
 const form = reactive({
   market: 'a_share',
@@ -76,12 +79,17 @@ function onExpand(row, expanded) {
   expandedKeys.value = expanded ? [row.name] : []
 }
 
-onMounted(() => { load() })
-
 async function load() {
   loading.value = true
   error.value = null
-  const result = await postJson(READINESS_PATH, { ...form })
+  if (!currentToken()) {
+    loading.value = false
+    error.value = { code: '401', message: '缺少 Admin-Token：请先在顶栏登录或用 token 注入' }
+    rows.value = []
+    summary.value = null
+    return
+  }
+  const result = await getJson(ADMIN_READINESS_PATH, { ...form })
   loading.value = false
   if (!result.ok) {
     rows.value = []
@@ -89,16 +97,33 @@ async function load() {
     error.value = { code: result.code, message: result.message }
     return
   }
-  const body = result.body || {}
-  summary.value = { dataStatus: body.dataStatus, ok: body.ok }
-  rows.value = (body.data?.datasets || []).map((item) => ({
+  const d0 = result.body?.data || {}
+  const list = (d0.data?.datasets || []).map((item) => ({
     name: item.name,
     status: item.status,
     count: item.count,
     missingReason: item.missingReason,
     coverage: item.coverage
   }))
+  rows.value = list
+  const acc = { READY: 0, PARTIAL: 0, NOT_READY: 0 }
+  list.forEach((item) => {
+    if (acc[item.status] !== undefined) {
+      acc[item.status] += 1
+    }
+  })
+  summary.value = {
+    dataStatus: d0.dataStatus,
+    ready: acc.READY,
+    partial: acc.PARTIAL,
+    notReady: acc.NOT_READY,
+    status: list.length > 0 ? 'DATA' : 'EMPTY'
+  }
 }
+
+onMounted(() => {
+  load()
+})
 </script>
 
 <style scoped>
@@ -110,4 +135,5 @@ async function load() {
 .detail p { margin: 4px 0; }
 .muted { color: #a8abb2; }
 .summary { color: #909399; font-size: 12px; }
+.evidence { margin-left: 12px; color: #67c23a; font-weight: 600; }
 </style>
