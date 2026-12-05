@@ -1,36 +1,59 @@
 package com.quantpf.research.data.provider;
 
-import com.quantpf.research.data.spi.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Set;
+import java.util.List;
 
-/** funds.data 空实现（DATA-01 落地）。 */
+/** D20 funds.data table-template provider (design 5.6.6): config only, no SQL. */
 @Component
-public class FundsDataProvider implements AgentDatasetProvider {
+public class FundsDataProvider extends AbstractTableDatasetProvider {
+
+    /** Empty constructor for reflection-based tests. */
+    public FundsDataProvider() {
+        super(null, 5);
+    }
+
+    @Autowired
+    public FundsDataProvider(JdbcTemplate jdbc,
+            @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
+        super(jdbc, windowDays);
+    }
 
     @Override
-    public String datasetName() {
+    protected String dataset() {
         return "funds.data";
     }
 
     @Override
-    public String datasetRef() {
+    protected String datasetRefCode() {
         return "D20";
     }
 
     @Override
-    public Set<String> supportedMarkets() {
-        return Set.of("a_share");
+    protected String table() {
+        return "quantpf_fund_data";
     }
 
     @Override
-    public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
+    protected String auditTimeCol() {
+        return "create_time";
     }
 
     @Override
-    public ProviderSlice load(AgentDataRequest request) {
-        return DatasetNotReadyShape.notReady(datasetName());
+    protected boolean hasAvailableAt() {
+        return true;
+    }
+
+    @Override
+    protected boolean instrumentScoped() {
+        return true;
+    }
+
+    @Override
+    protected List<String> requiredColumns() {
+        return List.of("fund_code", "nav_date");
     }
 }

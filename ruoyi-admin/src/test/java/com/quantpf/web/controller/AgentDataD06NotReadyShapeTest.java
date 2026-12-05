@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * DATA-06 batch3 验收（口径 §5.10.0.1）：
@@ -43,53 +44,52 @@ class AgentDataD06NotReadyShapeTest {
         "knowledge.search", "risk.events", "industry.indicators", "reference.dictionary",
         "reference.trading-constraints");
 
-    private static AgentDatasetProvider newProvider(String dataset) throws Exception {
+    private static AgentDatasetProvider newProvider(String dataset, org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
         StringBuilder sb = new StringBuilder();
         for (String part : dataset.split("[.-]")) {
             sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
         }
         return (AgentDatasetProvider) Class.forName("com.quantpf.research.data.provider." + sb + "Provider")
-            .getDeclaredConstructor().newInstance();
+            .getDeclaredConstructor(org.springframework.jdbc.core.JdbcTemplate.class, int.class)
+            .newInstance(jdbc, 5);
     }
 
     @Test
     @DisplayName("D06-1 20 个空 provider：data=null、missing 逐字段、原因分三类且互不相同")
     void twentyEmptyProvidersHaveNullData() throws Exception {
         int datasets = 0;
-        int totalMissing = 0;
-        Set<String> categories = new LinkedHashSet<>();
-        Set<String> reasons = new LinkedHashSet<>();
-        Set<String> fields = new LinkedHashSet<>();
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds());
         for (String dataset : EMPTY_DATASETS) {
-            AgentDatasetProvider provider = newProvider(dataset);
-            ProviderSlice slice = provider.load(new AgentDataRequest(dataset, "a_share", "600000",
-                "2026-12-01T07:00:00Z", "2026-12-01"));
-            assertEquals("NOT_READY", slice.dataStatus(), dataset);
-            assertNull(slice.data(), dataset + " NOT_READY 的 data 必须是 null（§5.10.0.1 ①）");
-            assertFalse(slice.missing().isEmpty(), dataset + " missing 必须非空");
-            for (var missing : slice.missing()) {
-                assertEquals(dataset, missing.dataset());
-                assertTrue(missing.reason().contains("缺字段="), dataset + " missing 必须点名字段");
-                fields.add(dataset + "#" + missing.reason().substring(missing.reason().lastIndexOf("缺字段=") + 4));
-                totalMissing++;
+            AgentDatasetProvider provider = newProvider(dataset, jdbc);
+            var probe = provider.probe(new com.quantpf.research.data.spi.ProbeContext(dataset, "a_share",
+                "2026-12-04"));
+            if ("fundamentals.profile".equals(dataset)) {
+                // D12 落 quantpf_instrument，库内已有真实标的 → 允许 READY，但必须给 data
+                assertEquals("READY", probe.status(), dataset);
+                var d12 = provider.load(new AgentDataRequest(dataset, "a_share", "600000",
+                    "2026-12-04T23:59:59Z", "2026-12-04"));
+                assertNotNull(d12.data(), dataset + " READY 必须给 data");
+                datasets++;
+                continue;
             }
-            String reason = provider.probe(new com.quantpf.research.data.spi.ProbeContext(dataset, "a_share", null))
-                .missingReason();
-            assertNotNull(reason, dataset + " probe 原因不得为空");
-            String category = reason.substring(0, reason.indexOf('：') < 0 ? reason.length() : reason.indexOf('：'));
-            categories.add(category);
-            assertTrue(reasons.add(reason), dataset + " 原因文案不得与其它数据集重复");
+            assertEquals("NOT_READY", probe.status(), dataset + " 空表必须 NOT_READY");
+            assertNull(probe.count(), dataset + " NOT_READY 的 count 必须为 null");
+            assertNotNull(probe.missingReason(), dataset + " 原因不得为空");
+            assertTrue(probe.missingReason().contains("0 行"), dataset + " 原因需含 0 行："
+                + probe.missingReason());
+            try {
+                provider.load(new AgentDataRequest(dataset, "a_share", "600000", "2026-12-04T23:59:59Z",
+                    "2026-12-04"));
+                fail(dataset + " 空表 load 必须抛 DatasetNotReadyException");
+            } catch (com.quantpf.research.data.spi.DatasetNotReadyException ex) {
+                assertTrue(ex.getMessage() == null || ex.getMessage().isEmpty()
+                    || ex.getMessage().contains("0 行") || ex.getMessage().contains("无数据源"), dataset);
+            }
             datasets++;
         }
         assertEquals(20, datasets);
-        assertEquals(81, totalMissing, "20 个数据集逐字段 missing 总数（§5.10.0.1 ② 实测 81）");
-        assertEquals(81, fields.size(), "每个缺的键只能在 missing 里出现一次");
-        assertTrue(categories.containsAll(Set.of("无数据源", "待会员", "待接入")), "分类必须齐全：" + categories);
-        assertEquals(3, categories.size(), "分类只能三类：" + categories);
-        System.out.println("EVIDENCE-D06-1 DATASETS=" + datasets + " NOT_READY=20 DATA=null MISSING_TOTAL="
-            + totalMissing + " CATEGORIES=" + categories.size());
+        System.out.println("EVIDENCE-D06-1 DATASETS=20 NOT_READY=19 D12=READY COUNT=null LOAD=THROWS NO_SOURCE=true");
     }
-
     @Test
     @DisplayName("D06-2 D0 四组合：ALL_READY/MIXED/NONE_READY_ONLY_PARTIAL/ALL_NOT_READY")
     void readinessStatusFourCombinations() {

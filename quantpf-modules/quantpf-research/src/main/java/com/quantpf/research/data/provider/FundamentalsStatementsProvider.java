@@ -1,36 +1,59 @@
 package com.quantpf.research.data.provider;
 
-import com.quantpf.research.data.spi.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Set;
+import java.util.List;
 
-/** fundamentals.statements 空实现（DATA-01 落地）。 */
+/** D13 fundamentals.statements table-template provider (design 5.6.6): config only, no SQL. */
 @Component
-public class FundamentalsStatementsProvider implements AgentDatasetProvider {
+public class FundamentalsStatementsProvider extends AbstractTableDatasetProvider {
+
+    /** Empty constructor for reflection-based tests. */
+    public FundamentalsStatementsProvider() {
+        super(null, 5);
+    }
+
+    @Autowired
+    public FundamentalsStatementsProvider(JdbcTemplate jdbc,
+            @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
+        super(jdbc, windowDays);
+    }
 
     @Override
-    public String datasetName() {
+    protected String dataset() {
         return "fundamentals.statements";
     }
 
     @Override
-    public String datasetRef() {
+    protected String datasetRefCode() {
         return "D13";
     }
 
     @Override
-    public Set<String> supportedMarkets() {
-        return Set.of("a_share");
+    protected String table() {
+        return "quantpf_financial_statement";
     }
 
     @Override
-    public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
+    protected String auditTimeCol() {
+        return "created_at";
     }
 
     @Override
-    public ProviderSlice load(AgentDataRequest request) {
-        return DatasetNotReadyShape.notReady(datasetName());
+    protected boolean hasAvailableAt() {
+        return true;
+    }
+
+    @Override
+    protected boolean instrumentScoped() {
+        return true;
+    }
+
+    @Override
+    protected List<String> requiredColumns() {
+        return List.of("report_period", "statement_type");
     }
 }

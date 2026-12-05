@@ -1,36 +1,59 @@
 package com.quantpf.research.data.provider;
 
-import com.quantpf.research.data.spi.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Set;
+import java.util.List;
 
-/** fundamentals.earnings-calendar 空实现（DATA-01 落地）。 */
+/** D14 fundamentals.earnings-calendar table-template provider (design 5.6.6): config only, no SQL. */
 @Component
-public class FundamentalsEarningsCalendarProvider implements AgentDatasetProvider {
+public class FundamentalsEarningsCalendarProvider extends AbstractTableDatasetProvider {
+
+    /** Empty constructor for reflection-based tests. */
+    public FundamentalsEarningsCalendarProvider() {
+        super(null, 5);
+    }
+
+    @Autowired
+    public FundamentalsEarningsCalendarProvider(JdbcTemplate jdbc,
+            @Value("${quantpf.research.data.collector.backfill-days:5}") int windowDays) {
+        super(jdbc, windowDays);
+    }
 
     @Override
-    public String datasetName() {
+    protected String dataset() {
         return "fundamentals.earnings-calendar";
     }
 
     @Override
-    public String datasetRef() {
+    protected String datasetRefCode() {
         return "D14";
     }
 
     @Override
-    public Set<String> supportedMarkets() {
-        return Set.of("a_share");
+    protected String table() {
+        return "quantpf_earnings_calendar";
     }
 
     @Override
-    public ReadinessProbe probe(ProbeContext context) {
-        return ReadinessProbe.notReady(DatasetNotReadyShape.reasonFor(datasetName()));
+    protected String auditTimeCol() {
+        return "create_time";
     }
 
     @Override
-    public ProviderSlice load(AgentDataRequest request) {
-        return DatasetNotReadyShape.notReady(datasetName());
+    protected boolean hasAvailableAt() {
+        return true;
+    }
+
+    @Override
+    protected boolean instrumentScoped() {
+        return true;
+    }
+
+    @Override
+    protected List<String> requiredColumns() {
+        return List.of("report_period");
     }
 }
