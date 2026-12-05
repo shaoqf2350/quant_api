@@ -146,6 +146,120 @@ public class CollectorJob {
         return written;
     }
 
+    /** 日线收盘落库时刻（daily_basic 对应的“当日 15:00”口径）。 */
+    public static final java.time.LocalTime DAILY_BAR_CLOSE = java.time.LocalTime.of(15, 0);
+
+    /**
+     * 换手率回填入口（IMPL-2.31）：按交易日拉 {@code daily_basic(trade_date)}，只覆盖本地已有日线行。
+     *
+     * <p>约束：</p>
+     * <ul>
+     *   <li>受 {@link TushareRateLimiter} 的 {@code daily_basic=3600s} 约束；同一小时重复调用在此
+     *       本地短路，不发请求（该接口失败也计数，重试只会越锁越死）；</li>
+     *   <li>只更新 {@code asset_class='STOCK'} 且当日 15:00 的已有行；现存数据由
+     *       {@code TushareFieldMapper} 按 {@code atStartOfDay()} 落库，主口径未命中时退化为同日
+     *       00:00 行（口径兼容，不是吞错）；</li>
+     *   <li>覆盖成功即置该行 {@code pit_version=NULL}，并把该标的的 SYNTH DQ 记录置
+     *       {@code issue_status='CLOSED'}、{@code quality_status='AVAILABLE'}。</li>
+     * </ul>
+     *
+     * @param tradeDate 交易日
+     * @return 实际覆盖行数（短路 / 无 token 时为 0）
+     */
+    public int backfillTurnover(LocalDate tradeDate) {
+        if (tradeDate == null) {
+            return 0;
+        }
+        if (!client.available()) {
+            LOG.warn("换手率回填需要 TUSHARE_TOKEN，已跳过");
+            return 0;
+        }
+        if (limiter.tryAcquire("daily_basic").isEmpty()) {
+            LOG.warn("daily_basic 同一小时已调用过，本地短路（不发请求、不换 40203）");
+            return 0;
+        }
+        String date = tradeDate.format(COMPACT_DATE);
+        JsonNode resp = client.dailyBasic(date);
+        JsonNode data = resp.path("data");
+        JsonNode fields = data.path("fields");
+        int tsIdx = -1;
+        int trIdx = -1;
+        for (int i = 0; i < fields.size(); i++) {
+            String name = fields.get(i).asString();
+            if ("ts_code".equals(name)) {
+                tsIdx = i;
+            }
+            if ("turnover_rate".equals(name)) {
+                trIdx = i;
+            }
+        }
+        if (tsIdx < 0 || trIdx < 0) {
+            LOG.warn("daily_basic 返回缺 ts_code/turnover_rate 字段，跳过：{}", date);
+            return 0;
+        }
+        Map<String, Long> stocks = stockIdsByTsCode();
+        int updated = 0;
+        int closedIssues = 0;
+        for (JsonNode item : data.path("items")) {
+            JsonNode turnoverRate = item.path(trIdx);
+            if (turnoverRate.isNull()) {
+                continue;
+            }
+            String tsCode = item.path(tsIdx).asString("");
+            Long instrumentId = stocks.get(tsCode);
+            if (instrumentId == null) {
+                continue;
+            }
+            int n = jdbc.update(
+                "UPDATE quantpf_market_bar SET turnover_rate=?, pit_version=NULL "
+                    + "WHERE instrument_id=? AND bar_time=?",
+                turnoverRate.numberValue(), instrumentId, tradeDate.atTime(DAILY_BAR_CLOSE));
+            if (n == 0) {
+                n = jdbc.update(
+                    "UPDATE quantpf_market_bar SET turnover_rate=?, pit_version=NULL "
+                        + "WHERE instrument_id=? AND DATE(bar_time)=? AND HOUR(bar_time)=0",
+                    turnoverRate.numberValue(), instrumentId, tradeDate.toString());
+            }
+            if (n == 0) {
+                continue;
+            }
+            updated += n;
+            closedIssues += closeSynthIssues(tsCode);
+        }
+        LOG.info("换手率回填完成：date={} updated={} closedIssues={}", date, updated, closedIssues);
+        return updated;
+    }
+
+    /** 本地 STOCK 标的：ts_code → instrument_id（一次取，避免逐行查库）。 */
+    private Map<String, Long> stockIdsByTsCode() {
+        Map<String, Long> result = new HashMap<>();
+        jdbc.query("SELECT pk_id,instrument_code,exchange_code FROM quantpf_instrument WHERE asset_class='STOCK'",
+            rs -> {
+                String suffix = switch (String.valueOf(rs.getString(3))) {
+                    case "SSE" -> "SH";
+                    case "SZSE" -> "SZ";
+                    case "BSE" -> "BJ";
+                    default -> null;
+                };
+                if (suffix != null) {
+                    result.put(rs.getString(2) + "." + suffix, rs.getLong(1));
+                }
+            });
+        return result;
+    }
+
+    /** 覆盖成功后关闭该标的的 SYNTH 换手率 DQ 记录。 */
+    private int closeSynthIssues(String tsCode) {
+        String code = tsCode.contains(".") ? tsCode.substring(0, tsCode.indexOf('.')) : tsCode;
+        return jdbc.update("""
+            UPDATE quantpf_data_quality_issue
+               SET issue_status='CLOSED', quality_status='AVAILABLE',
+                   action_taken='daily_basic 真值覆盖，pit_version 已置 NULL',
+                   update_time=CURRENT_TIMESTAMP
+             WHERE issue_code LIKE ? AND issue_status<>'CLOSED'
+            """, "DQ-SYNTH-TR-" + code + "-%");
+    }
+
     /**
      * 采集指数日线（DATA-05 第一批）：只认 {@code asset_class='INDEX'} 的标的。
      *

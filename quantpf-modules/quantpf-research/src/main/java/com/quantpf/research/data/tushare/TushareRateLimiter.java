@@ -80,6 +80,29 @@ public class TushareRateLimiter {
         return wait[0];
     }
 
+    /**
+     * 非阻塞取许可：同一最小间隔内重复调用返回 {@code empty}。
+     *
+     * <p>用于「同一小时重复调用必须本地短路、不得打网络换 40203」的入口
+     * （如 daily_basic 每小时 1 次且失败也计数）。被拒时不改槽位。</p>
+     *
+     * @param api 接口名
+     * @return 允许时为 0 秒等待；仍处最小间隔内为 {@code empty}
+     */
+    public java.util.OptionalLong tryAcquire(String api) {
+        long min = MIN_INTERVAL_SECONDS.getOrDefault(api, 1L);
+        Instant now = clock.instant();
+        boolean[] granted = {false};
+        lastCall.compute(api, (key, slot) -> {
+            if (slot != null && Duration.between(slot, now).getSeconds() < min) {
+                return slot;
+            }
+            granted[0] = true;
+            return now;
+        });
+        return granted[0] ? java.util.OptionalLong.of(0L) : java.util.OptionalLong.empty();
+    }
+
     /** 等待函数（便于单测注入）。 */
     @FunctionalInterface
     public interface Sleeper {
