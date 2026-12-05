@@ -52,10 +52,11 @@ public class MarketCorporateActionsProvider implements AgentDatasetProvider {
         try {
             String asOf = context == null || context.analysisDate() == null || context.analysisDate().isBlank()
                 ? "9999-12-31 23:59:59" : context.analysisDate() + " 23:59:59";
+            // §5.6.7 ②：probe 与 load 用同一前置判据（全表是否 ≥1 行）
             List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT 1 FROM quantpf_corporate_action WHERE COALESCE(available_at,create_time)<=? LIMIT 1
-                """, asOf);
-            return rows.isEmpty() ? ReadinessProbe.notReady("本地无公司行动数据")
+                SELECT 1 FROM quantpf_corporate_action LIMIT 1
+                """);
+            return rows.isEmpty() ? ReadinessProbe.notReady("无数据源：quantpf_corporate_action 0 行（未采集）")
                 : ReadinessProbe.ready(null, null, null, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("公司行动探针失败：" + ex.getClass().getSimpleName());
@@ -64,6 +65,10 @@ public class MarketCorporateActionsProvider implements AgentDatasetProvider {
 
     @Override
     public ProviderSlice load(AgentDataRequest request) {
+        if (jdbc.queryForList("SELECT 1 FROM quantpf_corporate_action LIMIT 1").isEmpty()) {
+            throw new DatasetNotReadyException("market.corporate-actions",
+                "无数据源：quantpf_corporate_action 0 行（未采集）");
+        }
         List<Map<String, Object>> instruments = jdbc.queryForList("""
             SELECT pk_id FROM quantpf_instrument WHERE instrument_code=? AND status='ACTIVE' LIMIT 1
             """, request.symbol());
