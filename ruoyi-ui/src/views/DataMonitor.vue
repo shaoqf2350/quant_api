@@ -1,0 +1,120 @@
+<template>
+  <section class="page">
+    <h2>数据监控 · readiness 汇总 + DQ 列表</h2>
+
+    <el-card shadow="never" class="card">
+      <template #header>readiness 汇总</template>
+      <el-alert v-if="readinessError" :title="`readiness 接口未通：${readinessError.code}`"
+                :description="readinessError.message" type="warning" :closable="false" show-icon />
+      <div v-if="counts.total > 0" class="counts">
+        <span v-for="item in countList" :key="item.status" class="count-item">
+          <StatusTag :status="item.status" /> <strong>{{ item.value }}</strong>
+        </span>
+        <span class="count-item">DATA_STATUS=<strong>{{ dataStatus }}</strong></span>
+      </div>
+      <el-empty v-else description="暂无 readiness 数据（接口未通或尚未返回）" :image-size="60" />
+    </el-card>
+
+    <el-card shadow="never" class="card">
+      <template #header>
+        DQ 列表（OPEN 优先）
+        <span class="dq-open">dq_open = {{ dqOpen }}</span>
+      </template>
+      <el-alert v-if="dqError" :title="`DQ 接口未通：${dqError.code}`" :description="dqError.message"
+                type="warning" :closable="false" show-icon />
+      <el-table :data="dqRows" v-loading="loading" empty-text="暂无 DQ 记录" class="table"
+                :row-class-name="rowClass">
+        <el-table-column prop="issueCode" label="issue_code" min-width="240" />
+        <el-table-column prop="dimension" label="dimension" width="150" />
+        <el-table-column prop="issueStatusText" label="issue_status" width="120" />
+        <el-table-column prop="qualityStatusText" label="quality_status" width="140" />
+        <el-table-column prop="severity" label="severity" width="100" />
+        <el-table-column prop="actionTaken" label="action_taken" min-width="260" />
+      </el-table>
+      <p class="hint">
+        高亮规则：issue_code 含 <code>SYNTH</code> 的行标为合成占位（<code>pit_version LIKE 'SYNTH-%'</code> 的同源问题）。
+        说明：K 线 VO 未暴露 pit_version，故行级高亮以 DQ 记录为准，未伪造行数据。
+      </p>
+    </el-card>
+  </section>
+</template>
+
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { DQ_PAGE_PATH, READINESS_PATH } from '@/api/endpoints'
+import { getJson, postJson } from '@/api/http'
+
+const counts = ref({ READY: 0, PARTIAL: 0, NOT_READY: 0, total: 0 })
+const dataStatus = ref('—')
+const readinessError = ref(null)
+const dqRows = ref([])
+const dqError = ref(null)
+const dqOpen = ref(0)
+const loading = ref(false)
+
+const countList = computed(() => [
+  { status: 'READY', value: counts.value.READY },
+  { status: 'PARTIAL', value: counts.value.PARTIAL },
+  { status: 'NOT_READY', value: counts.value.NOT_READY }
+])
+
+function rowClass({ row }) {
+  return row?.issueCode?.includes('SYNTH') ? 'synth-row' : ''
+}
+
+async function loadReadiness() {
+  const result = await postJson(READINESS_PATH, {
+    market: 'a_share',
+    asOf: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    analysisDate: new Date().toISOString().slice(0, 10)
+  })
+  if (!result.ok) {
+    readinessError.value = { code: result.code, message: result.message }
+    return
+  }
+  readinessError.value = null
+  const body = result.body || {}
+  dataStatus.value = body.dataStatus || '—'
+  const list = body.data?.datasets || []
+  const acc = { READY: 0, PARTIAL: 0, NOT_READY: 0 }
+  list.forEach((item) => {
+    if (acc[item.status] !== undefined) {
+      acc[item.status] += 1
+    }
+  })
+  counts.value = { ...acc, total: list.length }
+}
+
+async function loadDq() {
+  loading.value = true
+  const result = await getJson(DQ_PAGE_PATH, { issueStatus: 'OPEN', pageNum: 1, pageSize: 100 })
+  loading.value = false
+  if (!result.ok) {
+    dqError.value = { code: result.code, message: result.message }
+    dqRows.value = []
+    dqOpen.value = 0
+    return
+  }
+  dqError.value = null
+  const page = result.body?.data || {}
+  dqRows.value = page.rows || []
+  dqOpen.value = typeof page.total === 'number' ? page.total : dqRows.value.length
+}
+
+onMounted(() => {
+  loadReadiness()
+  loadDq()
+})
+</script>
+
+<style scoped>
+.page { padding: 8px 4px; }
+.card { margin-bottom: 16px; }
+.counts { display: flex; gap: 20px; align-items: center; }
+.count-item { font-size: 13px; color: #606266; }
+.dq-open { margin-left: 12px; font-size: 12px; color: #e6a23c; }
+.table { width: 100%; }
+:deep(.synth-row) { background: rgba(230, 162, 60, 0.18) !important; }
+.hint { font-size: 12px; color: #909399; }
+</style>
