@@ -238,11 +238,11 @@ class AgentDataT04Test {
         when(client.daily(eq("000001.SZ"), anyString(), anyString()))
             .thenReturn(json().readTree(DAILY_NO_RATE));
 
-        // 只 mock 解析这一步：解析必须带交易所（000001.SZ → 000001 + SZSE），否则指数会串号
+        // 只 mock 解析这一步：解析必须带 asset_class + 交易所（000001.SZ → 000001/SZSE/STOCK），否则指数会串号
         var jdbc = mock(JdbcTemplate.class);
         doReturn(List.of(7L)).when(jdbc).query(anyString(),
             org.mockito.ArgumentMatchers.<RowMapper<Long>>any(),
-            eq("000001"), eq("SZSE"), eq("SZSE"));
+            eq("000001"), eq("STOCK"), eq("SZSE"), eq("SZSE"));
 
         var limiter = mock(TushareRateLimiter.class);
         when(limiter.acquire("daily")).thenReturn(0L);

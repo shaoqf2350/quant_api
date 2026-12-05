@@ -206,6 +206,16 @@ quantpf:
         seed-location: ${QUANTPF_CALENDAR_SEED_LOCATION:db/seed/calendar_CN_A_SHARE_2026.csv}
         # OFF=不动库（默认）；INIT=库内无该日历年度时导入一次（幂等）；FORCE=以种子为准重算
         seed-import-mode: ${QUANTPF_CALENDAR_SEED_IMPORT_MODE:OFF}
+      # Tushare 日线采集（DATA-05 第一批：只用免费接口 daily / index_daily / stock_basic）
+      collector:
+        # 默认关闭：关闭时不发请求、不写任何表；开启前必须先把标的写入库（归 DATA-06）
+        enabled: ${QUANTPF_COLLECTOR_ENABLED:false}
+        # 回填天数（近 N 个自然日）
+        backfill-days: ${QUANTPF_COLLECTOR_BACKFILL_DAYS:5}
+        # 个股标的（Tushare 口径，带交易所后缀，逗号分隔）：000001.SZ,600000.SH；为空即不采，禁止硬编码
+        instruments: ${QUANTPF_COLLECTOR_INSTRUMENTS:}
+        # 指数标的：走 index_daily，只落 asset_class='INDEX'，为空即不采
+        index-instruments: ${QUANTPF_COLLECTOR_INDEX_INSTRUMENTS:}
     # TA-1 批次派发（阶段 2）。默认关闭：关闭时不装配网关/worker，dispatch 走既有按 subject 分支。
     seminar:
       # 旧 Dify 回调入口（与 TA PS-2 共用同一 path，两者只能开一个）

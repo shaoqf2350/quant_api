@@ -20,6 +20,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Tushare 采集任务（默认关闭）。写入走实体 + Mapper，instrument 只解析不创建。
@@ -71,11 +72,16 @@ public class CollectorJob {
             return;
         }
         run();
+        collectIndexDaily();
         collectCalendar();
     }
 
     /**
-     * 采集近 backfill-days 天的日线（幂等）。
+     * 采集近 backfill-days 天的个股日线（幂等）。
+     *
+     * <p>DATA-05：先用 {@code stock_basic} 取一份上游股票列表做“存在性”校验（只读，不写
+     * {@code quantpf_instrument}）；上游列表拿不到（无权限/网络失败）时只 WARN，仍按配置清单采集，
+     * 不阻断、不 500。</p>
      *
      * @return 本次写入/更新行数
      */
@@ -87,16 +93,166 @@ public class CollectorJob {
             LOG.warn("采集器已开启但 TUSHARE_TOKEN 缺失，跳过");
             return 0;
         }
+        List<String> targets = properties.getInstruments();
+        if (targets.isEmpty()) {
+            return 0;
+        }
+        Set<String> universe = fetchStockUniverse();
         int written = 0;
-        for (String tsCode : properties.getInstruments()) {
-            Long instrumentId = resolveInstrument(tsCode);
-            if (instrumentId == null) {
-                LOG.warn("本地无该标的，跳过采集：{}", tsCode);
+        for (String tsCode : targets) {
+            if (!universe.isEmpty() && !universe.contains(tsCode)) {
+                LOG.warn("上游 stock_basic 未列出该标的，跳过采集：{}", tsCode);
                 continue;
             }
-            written += collectOne(tsCode, instrumentId);
+            Long instrumentId = resolveInstrument(tsCode, "STOCK");
+            if (instrumentId == null) {
+                LOG.warn("本地无该标的（asset_class=STOCK），跳过采集：{}", tsCode);
+                continue;
+            }
+            written += collectBars("daily", instrumentId, () -> callDaily(tsCode));
         }
         return written;
+    }
+
+    /**
+     * 采集指数日线（DATA-05 第一批）：只认 {@code asset_class='INDEX'} 的标的。
+     *
+     * <p>000001.SH 是上证指数、000001.SZ 是平安银行——同码不同所不同资产类，
+     * 必须由 asset_class + exchange 双重限定，否则指数行情会被写进个股。</p>
+     *
+     * @return 本次写入/更新行数
+     */
+    public int collectIndexDaily() {
+        if (!properties.isEnabled()) {
+            return 0;
+        }
+        if (!client.available()) {
+            LOG.warn("采集器已开启但 TUSHARE_TOKEN 缺失，跳过指数采集");
+            return 0;
+        }
+        List<String> targets = properties.getIndexInstruments();
+        if (targets.isEmpty()) {
+            return 0;
+        }
+        int written = 0;
+        for (String tsCode : targets) {
+            Long instrumentId = resolveInstrument(tsCode, "INDEX");
+            if (instrumentId == null) {
+                LOG.warn("本地无该指数标的（asset_class=INDEX），跳过采集：{}", tsCode);
+                continue;
+            }
+            written += collectBars("index_daily", instrumentId, () -> callIndexDaily(tsCode));
+        }
+        return written;
+    }
+
+    /**
+     * 上游股票列表（只读）。任何失败都返回空集合并 WARN，调用方据此退化为“不过滤”。
+     *
+     * @return ts_code 集合（形如 000001.SZ）；空集合表示上游列表不可用
+     */
+    public Set<String> fetchStockUniverse() {
+        if (!client.available()) {
+            return Set.of();
+        }
+        JsonNode response;
+        try {
+            response = client.stockBasic("L");
+        } catch (RuntimeException ex) {
+            LOG.warn("stock_basic 调用失败（不阻断，按配置清单继续）：{}", ex.getMessage());
+            return Set.of();
+        }
+        if (response == null || response.path("code").asInt(0) != 0) {
+            LOG.warn("stock_basic 返回不可用（不阻断，按配置清单继续）");
+            return Set.of();
+        }
+        JsonNode data = response.path("data");
+        JsonNode items = data.path("items");
+        JsonNode fields = data.path("fields");
+        if (items == null || !items.isArray() || !fields.isArray()) {
+            return Set.of();
+        }
+        int codeIndex = -1;
+        for (int i = 0; i < fields.size(); i++) {
+            if ("ts_code".equals(fields.get(i).asString())) {
+                codeIndex = i;
+            }
+        }
+        if (codeIndex < 0) {
+            LOG.warn("stock_basic 返回缺 ts_code 字段，按配置清单继续");
+            return Set.of();
+        }
+        Set<String> universe = new java.util.LinkedHashSet<>();
+        for (JsonNode row : items) {
+            JsonNode code = row.get(codeIndex);
+            if (code != null && !code.isNull()) {
+                universe.add(code.asString());
+            }
+        }
+        LOG.info("stock_basic 上游标的数={}", universe.size());
+        return universe;
+    }
+
+    private JsonNode callDaily(String tsCode) {
+        return client.daily(tsCode, startDate(), endDate());
+    }
+
+    private JsonNode callIndexDaily(String tsCode) {
+        return client.indexDaily(tsCode, startDate(), endDate());
+    }
+
+    private String startDate() {
+        return LocalDate.now().minusDays(properties.getBackfillDays()).toString().replace("-", "");
+    }
+
+    private String endDate() {
+        return LocalDate.now().toString().replace("-", "");
+    }
+
+    private int collectBars(String api, long instrumentId, java.util.function.Supplier<JsonNode> fetch) {
+        try {
+            long wait = limiter.acquire(api);
+            if (wait > 0) {
+                LOG.info("Tushare {} 限流等待 {}s", api, wait);
+            }
+            JsonNode response = fetch.get();
+            int code = response.path("code").asInt(0);
+            if (code != 0) {
+                LOG.warn("Tushare 业务码非 0，跳过：api={} code={} msg={}", api, code,
+                    response.path("msg").asString(""));
+                return 0;
+            }
+            JsonNode data = response.path("data");
+            JsonNode items = data.path("items");
+            JsonNode fields = data.path("fields");
+            if (items == null || !items.isArray()) {
+                return 0;
+            }
+            int n = 0;
+            LocalDateTime fetchedAt = LocalDateTime.now(ZoneOffset.UTC);
+            for (JsonNode row : items) {
+                MarketBar bar = mapper.toMarketBar(fields, row, instrumentId, fetchedAt);
+                MarketBar existing = barMapper.selectOne(new QueryWrapper<MarketBar>()
+                    .eq("instrument_id", bar.getInstrumentId())
+                    .eq("timeframe", bar.getTimeframe())
+                    .eq("bar_time", bar.getBarTime()));
+                if (existing == null) {
+                    bar.setId(ids.nextId());
+                    barMapper.insert(bar);
+                } else {
+                    bar.setId(existing.getId());
+                    // created_at 是首次落库时刻，幂等更新不得覆盖：置空后由 MyBatis-Plus 的
+                    // NOT_NULL 更新策略跳过该列（显式 UpdateWrapper 之外的第二种写法，二者等价）
+                    bar.setCreatedAt(null);
+                    barMapper.updateById(bar);
+                }
+                n++;
+            }
+            return n;
+        } catch (RuntimeException ex) {
+            LOG.warn("采集失败（不阻断）：api={} {}", api, ex.getMessage());
+            return 0;
+        }
     }
 
     /**
@@ -191,54 +347,6 @@ public class CollectorJob {
         return diff;
     }
 
-    private int collectOne(String tsCode, long instrumentId) {
-        try {
-            long wait = limiter.acquire("daily");
-            if (wait > 0) {
-                LOG.info("Tushare daily 限流等待 {}s", wait);
-            }
-            String end = LocalDate.now().toString().replace("-", "");
-            String start = LocalDate.now().minusDays(properties.getBackfillDays()).toString()
-                .replace("-", "");
-            JsonNode response = client.daily(tsCode, start, end);
-            int code = response.path("code").asInt(0);
-            if (code != 0) {
-                LOG.warn("Tushare 业务码非 0，跳过：code={}，msg={}", code, response.path("msg").asString(""));
-                return 0;
-            }
-            JsonNode data = response.path("data");
-            JsonNode items = data.path("items");
-            JsonNode fields = data.path("fields");
-            if (items == null || !items.isArray()) {
-                return 0;
-            }
-            int n = 0;
-            LocalDateTime fetchedAt = LocalDateTime.now(ZoneOffset.UTC);
-            for (JsonNode row : items) {
-                MarketBar bar = mapper.toMarketBar(fields, row, instrumentId, fetchedAt);
-                MarketBar existing = barMapper.selectOne(new QueryWrapper<MarketBar>()
-                    .eq("instrument_id", bar.getInstrumentId())
-                    .eq("timeframe", bar.getTimeframe())
-                    .eq("bar_time", bar.getBarTime()));
-                if (existing == null) {
-                    bar.setId(ids.nextId());
-                    barMapper.insert(bar);
-                } else {
-                    bar.setId(existing.getId());
-                    // created_at 是首次落库时刻，幂等更新不得覆盖：置空后由 MyBatis-Plus 的
-                    // NOT_NULL 更新策略跳过该列（显式 UpdateWrapper 之外的第二种写法，二者等价）
-                    bar.setCreatedAt(null);
-                    barMapper.updateById(bar);
-                }
-                n++;
-            }
-            return n;
-        } catch (RuntimeException ex) {
-            LOG.warn("采集失败（不阻断）：{}", ex.getMessage());
-            return 0;
-        }
-    }
-
     /**
      * tsCode → 本地 instrument pk_id（只解析，不创建）。
      *
@@ -246,6 +354,23 @@ public class CollectorJob {
      * @return pk_id 或 null
      */
     Long resolveInstrument(String tsCode) {
+        return resolveInstrument(tsCode, "STOCK");
+    }
+
+    /**
+     * tsCode → 指定资产类的本地 instrument pk_id（只解析，不创建）。
+     *
+     * <p>R7-1 不变：按 instrument_code + status='ACTIVE' 查，并强制 asset_class 与交易所；
+     * 查不到返回 {@code null}，调用方 WARN 跳过——<b>禁止自建 instrument</b>（归 DATA-06）。</p>
+     *
+     * <p>DATA-05：000001.SH（上证指数）与 000001.SZ（平安银行）同码不同所不同资产类，
+     * 只按 code 查会串号，故 {@code assetClass} 必须参与匹配。</p>
+     *
+     * @param tsCode     形如 000001.SZ / 000300.SH
+     * @param assetClass STOCK / INDEX
+     * @return pk_id 或 null
+     */
+    Long resolveInstrument(String tsCode, String assetClass) {
         if (tsCode == null || tsCode.isBlank()) {
             return null;
         }
@@ -253,10 +378,10 @@ public class CollectorJob {
         String exchange = exchangeOf(tsCode);
         List<Long> ids = jdbc.query("""
             SELECT pk_id FROM quantpf_instrument
-            WHERE instrument_code=? AND status='ACTIVE' AND asset_class='STOCK'
+            WHERE instrument_code=? AND status='ACTIVE' AND asset_class=?
               AND (? IS NULL OR exchange_code=?)
             LIMIT 1
-            """, (rs, n) -> rs.getLong(1), code, exchange, exchange);
+            """, (rs, n) -> rs.getLong(1), code, assetClass, exchange, exchange);
         return ids.isEmpty() ? null : ids.getFirst();
     }
 

@@ -15,6 +15,9 @@ public class CollectorProperties {
     private boolean fullBackfill;
     private List<String> instruments = List.of();
 
+    /** 指数标的（DATA-05 第一批）：走 index_daily，只落 asset_class='INDEX' 的标的。 */
+    private List<String> indexInstruments = List.of();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -44,6 +47,22 @@ public class CollectorProperties {
     }
 
     public void setInstruments(List<String> instruments) {
-        this.instruments = instruments == null ? List.of() : instruments;
+        this.instruments = clean(instruments);
+    }
+
+    public List<String> getIndexInstruments() {
+        return indexInstruments;
+    }
+
+    public void setIndexInstruments(List<String> indexInstruments) {
+        this.indexInstruments = clean(indexInstruments);
+    }
+
+    /** 空串/空白项不得成为“标的”：默认 `${...:}` 绑定出空集合时也要保持“不采”。 */
+    private static List<String> clean(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        return values.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).toList();
     }
 }

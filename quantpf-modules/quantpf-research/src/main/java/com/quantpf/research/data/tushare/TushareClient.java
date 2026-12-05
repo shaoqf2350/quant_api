@@ -72,6 +72,35 @@ public class TushareClient {
         return post("trade_cal", params, "market.calendar");
     }
 
+    /**
+     * 股票列表（DATA-05 第一批，只读；写 {@code quantpf_instrument} 归 DATA-06）。
+     *
+     * @param listStatus L=上市 D=退市 P=暂停上市
+     * @return 原始 JSON
+     */
+    public JsonNode stockBasic(String listStatus) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("list_status", listStatus);
+        return post("stock_basic", params, "fundamentals.profile");
+    }
+
+    /**
+     * 指数日线（DATA-05 第一批）。指数必须落 {@code asset_class='INDEX'} 的标的，
+     * 不得与同码个股（如 000001.SH 上证指数 vs 000001.SZ 平安银行）串号。
+     *
+     * @param tsCode 指数代码（形如 000300.SH）
+     * @param startDate 起日
+     * @param endDate 止日
+     * @return 原始 JSON
+     */
+    public JsonNode indexDaily(String tsCode, String startDate, String endDate) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("ts_code", tsCode);
+        params.put("start_date", startDate);
+        params.put("end_date", endDate);
+        return post("index_daily", params, "market.bars");
+    }
+
     private JsonNode post(String apiName, Map<String, Object> params, String datasetCode) {
         if (!available()) {
             throw new IllegalStateException("TUSHARE_TOKEN 未配置");
