@@ -1,0 +1,60 @@
+{
+  "_comment": "Dify→TA HTTP 节点配置骨架（R28）。TA 未提供接收端 URL 与字段前，禁止填入任何猜测地址；node.url 必须是形如 ${TA_RECEIVE_URL} 的占位。",
+  "app_id": "d01150a7（Dify 侧新建应用，发布由控制台完成）",
+  "node": {
+    "type": "http-request",
+    "title": "push-nonempty-datasets-to-TA",
+    "method": "POST",
+    "url": "${TA_RECEIVE_URL}",
+    "authorization": {
+      "type": "api-key-header",
+      "header": "Authorization",
+      "value": "Bearer ${TA_RECEIVE_TOKEN}"
+    },
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Request-Id": "{{#sys.uuid#}}"
+    },
+    "body": {
+      "type": "json",
+      "template": {
+        "schemaVersion": "qpf.agent.data.v1",
+        "dataStatus": "{{#code.dataStatus#}}",
+        "asOf": "{{#code.asOf#}}",
+        "analysisDate": "{{#code.analysisDate#}}",
+        "datasets": "{{#code.datasets_nonempty#}}"
+      }
+    },
+    "timeout": {
+      "connect_seconds": 3,
+      "read_seconds": 30,
+      "write_seconds": 30
+    },
+    "retry": {
+      "max_retries": 3,
+      "retry_on": [502, 503, 504, "timeout", "connection_error"],
+      "never_retry_on": [400, 401, 403, 404, 409],
+      "backoff_seconds": [1, 5, 15]
+    },
+    "idempotency": {
+      "dedupe_key": "analysisDate + dataStatus + hash(datasets)",
+      "reuse_request_id_on_retry": true,
+      "nonce_rule": "若 TA 侧要求 HMAC，每次重试必须换新 nonce"
+    },
+    "filter": {
+      "rule": "只透传 status != NOT_READY 且 count > 0 的切片；空壳（count=0 且 NOT_READY）一律剔除，禁止把 26 条全推",
+      "expected_shape": [{ "name": "market.bars", "status": "READY", "count": 15 }]
+    }
+  },
+  "blocked": [
+    "TA 接收端 URL（含协议、主机、路径、是否 HTTPS/mTLS）",
+    "TA 侧鉴权方式（Bearer / HMAC / mTLS 双向证书）",
+    "TA 期望的字段名与嵌套（例如 datasets 是否要扁平化为 items，是否要 count/coverage）",
+    "TA 侧幂等键与重试语义（409 是否视为已存在）"
+  ],
+  "notes": [
+    "本文件只是骨架：node.url 与 TA_RECEIVE_TOKEN 均为占位，未做任何真实调用。",
+    "Dify 侧新增 HTTP 节点属于外部系统变更，本轮不改我方代码。",
+    "若 TA 最终要求 HMAC，签名原文按其规范在 Dify 代码节点内计算，secret 只从 Dify 环境变量取，禁止硬编码。"
+  ]
+}
