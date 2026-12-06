@@ -61,6 +61,14 @@ public class IntegrationHmacFilter extends OncePerRequestFilter {
             LOG.warn("D0 验签失败：{}，path={}，requestId={}", ex.code(), path, headers.requestId());
             writeError(response, ex, headers.requestId());
             return;
+        } catch (RuntimeException ex) {
+            // 兜底（R28）：secret 解析、密钥表查询等环节可能抛出非 IntegrationAuthException 的运行时异常。
+            // 这类异常若穿出过滤器，容器会直接掐断连接（客户端看到空回复），违反"任何鉴权失败都是 401 契约信封"。
+            // 这里统一降级为 AUTH_KEY_UNKNOWN（401，retryable=false），日志只记异常类名，不记 secret。
+            LOG.warn("D0 验签异常（已降级为 401 契约信封）：{}，path={}，requestId={}",
+                ex.getClass().getSimpleName(), path, headers.requestId());
+            writeError(response, IntegrationAuthException.keyUnknown(), headers.requestId());
+            return;
         }
         chain.doFilter(new CachedBodyRequest(request, rawBody), response);
     }
