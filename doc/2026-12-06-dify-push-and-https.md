@@ -12,7 +12,7 @@
 | Dify 部署 | Docker，`langgenius/dify-api:1.19.0`，nginx `:3000`，setup 已完成（`setup_at=2026-11-08T09:00:54`） |
 | 目标应用 | `QPF-TA桥接工作流`（`a9582499-d85d-4438-b9c5-49423120970a`，mode=`workflow`） |
 | 契约 | Start(`payload_json` 必填 / `market` / `analysisDate`) → Code(python3 解析+汇总) → End(`summary`,`datasets`) |
-| 代码节点 | 采用 doc/2026-12-06-dify-integration-and-ta-delivery.md §3.1 原文；**POC 遗留口令已从该节点移除**（DB 内检索该串位置 = 0） |
+| 代码节点 | 采用 doc/2026-12-06-dify-integration-and-ta-delivery.md §3.1 原文；**已发布版本（published）内该口令已移除**（`position=0`）；**draft 仍是脏的**（`position=984`，见 §1.4） |
 | 我方入口 | `POST /api/quant/dify/workflow/data-push`（`DifyDataPushController`，`quant:data:readiness`） |
 | 我方配置 | `quantpf.dify.apps.workflow.api-key: ${QPF_DIFY_API_KEY:${DIFY_WORKFLOW_API_KEY:}}`，key 仅 env 注入 |
 | Key 落地 | `~/.qpf-secrets/dify.env`：`QPF_DIFY_API_KEY`（len=28，不入仓、不打印） |
@@ -48,6 +48,23 @@ payloadLength=5021 datasetCount=26
   工作流图以最小改动方式写入已发布版本（原图已备份在会话临时目录），账号口令改动已即时回滚（`UPDATE 1` 复原）。
   若要求"控制台正规发布"，需你提供可登录口令或用浏览器交互登录一次。
 - Dify 侧 `agent_backend` 容器处于重启循环（与本任务无关，实测 `Restarting`）。
+
+### 1.4 该 app 的维护规则（必读）
+
+实测（2026-12-06 11:40，Dify 库直查）：
+
+| 版本 | 该口令位置 | payload_json 位置 |
+|---|---|---|
+| published `dca3cb81-1983-489e-8468-b65d6ea70fff`（app.workflow_id 指向它） | **0（干净）** | 730 |
+| draft | **984（仍脏）** | 0 |
+| 更早 published `027fed19-…` | 0 | 0 |
+
+结论与纪律：
+
+1. **该 app 由 SQL 维护，禁止在 Dify UI 点"发布"**。UI 发布会把 draft（含 POC 遗留口令、且仍是旧 `request_json` 契约）覆盖到 published，等于把脏数据推上生产，同时打断我方 `payload_json` 推送。
+2. 需要改工作流时，只允许按 §1.3 的方式改**已发布版本**的 `graph`（改前备份原图），改完用 `/v1/workflows/run` 冒烟。
+3. 要彻底消除 draft 脏数据，需能登录控制台后"修正 draft → 正规发布"；当前控制台程序化登录不可用（见 §1.3），故 draft 暂留脏，**这不是遗漏，是已知风险项**。
+4. 若后续拿到可登录口令，收口顺序必须是：先改 draft（换成 §3.1 的 3 节点 + `payload_json`），再点发布，最后核对 `published.position=0` 与 `payload_json` 位置非 0。
 
 ## 2 后端 HTTPS 启用
 
