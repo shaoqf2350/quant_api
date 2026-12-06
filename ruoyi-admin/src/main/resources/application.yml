@@ -1,6 +1,7 @@
 # 开发环境配置
 server:
   # 服务器的HTTP端口，默认为8080
+    key-alias: ${QPF_SSL_KEY_ALIAS:qpf-server}
   port: 8080
   servlet:
     # 应用的访问路径
@@ -179,7 +180,7 @@ quantpf:
       chatflow:
         api-key: ${DIFY_CHATFLOW_API_KEY:}
       workflow:
-        api-key: ${DIFY_WORKFLOW_API_KEY:}
+        api-key: ${QPF_DIFY_API_KEY:${DIFY_WORKFLOW_API_KEY:}}
       text-generation:
         api-key: ${DIFY_TEXT_GENERATION_API_KEY:}
   # 模块二「研究与候选发现」配置（《详设_2_研究与候选发现详细设计方案_代码落地指导文档》§2.6）
