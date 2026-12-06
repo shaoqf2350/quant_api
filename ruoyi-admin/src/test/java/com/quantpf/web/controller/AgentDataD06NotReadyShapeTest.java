@@ -121,6 +121,25 @@ class AgentDataD06NotReadyShapeTest {
     }
 
     @Test
+    @DisplayName("D06-5 D0 自条目 READY：26 项全 READY 时 dataStatus 必须为 READY")
+    void readinessSelfEntryIsReady() {
+        var factory = new AgentDataResponseFactory();
+        List<com.quantpf.research.data.spi.DatasetReadinessService.Item> items =
+            com.quantpf.research.data.spi.DatasetProviderRegistry.ORDERED.stream()
+                .map(name -> new com.quantpf.research.data.spi.DatasetReadinessService.Item(
+                    name, "READY", null, null, 1L, null))
+                .toList();
+        var body = factory.readiness("2026-12-05T00:00:00Z", "2026-12-05", "ACTIVE", items,
+            java.time.Instant.now());
+        assertEquals("READY", body.get("dataStatus"), "26 项全 READY 时 D0 必须 READY");
+        var self = new com.quantpf.research.data.provider.ReadinessProvider()
+            .probe(new com.quantpf.research.data.spi.ProbeContext("readiness", "a_share", "2026-12-05"));
+        assertEquals("READY", self.status(), "D0 自条目必须 READY");
+        assertEquals(com.quantpf.research.data.provider.ReadinessProvider.COVERED_DATASETS, self.count());
+        System.out.println("EVIDENCE-D0-SELF READY_ACHIEVABLE=true SELF_COUNT=" + self.count()
+            + " DATA_STATUS=" + body.get("dataStatus"));
+    }
+    @Test
     @DisplayName("D06-3 PARTIAL 才要求键位齐全：D1 缺 turnover_rate → PARTIAL + 键位 null + missing")
     void partialKeepsCompleteKeys() {
         DataSource ds = ds();

@@ -84,7 +84,8 @@ class AgentDataV1ControllerTest {
         Map<String, Object> body = response.getBody();
         assertEquals("qpf.agent.data.v1", body.get("schemaVersion"));
         assertEquals(Boolean.TRUE, body.get("ok"));
-        assertEquals("NOT_READY", body.get("dataStatus"));
+        // R24：D0 自条目改为 READY（count=25），其余全空 → 整体为 PARTIAL（不再是 NOT_READY）
+        assertEquals("PARTIAL", body.get("dataStatus"));
         assertEquals(ASOF, body.get("asOf"));
         assertEquals("Asia/Shanghai", body.get("marketTimezone"));
         @SuppressWarnings("unchecked")
@@ -94,11 +95,12 @@ class AgentDataV1ControllerTest {
         assertEquals(26, datasets.size());
         for (Map<String, Object> item : datasets) {
             assertEquals(Set.of("name", "status", "coverage", "count", "missingReason"), item.keySet());
-            assertEquals(0L, item.get("count"));
-            assertEquals("NOT_READY", item.get("status"));
+            // R24：D0 自条目 count=25（覆盖 D1–D25），其余空表为 0
+            assertEquals("readiness".equals(item.get("name")) ? 25L : 0L, item.get("count"));
+            assertEquals("readiness".equals(item.get("name")) ? "READY" : "NOT_READY", item.get("status"));
             Map<String, Object> coverage = (Map<String, Object>) item.get("coverage");
             assertNull(coverage.get("from"));
-            assertTrue(item.get("missingReason") != null);
+            assertTrue("readiness".equals(item.get("name")) || item.get("missingReason") != null);
         }
         System.out.println("EVIDENCE-T00-5 ITEMS=" + datasets.size() + " KEYS=" + datasets.getFirst().keySet());
     }

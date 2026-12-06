@@ -130,7 +130,7 @@ class AgentDataAuthWebTest {
     }
 
     @Test
-    @DisplayName("T00-12b 合法签名 + IP 白名单 → 200 NOT_READY")
+    @DisplayName("T00-12b 合法签名 + IP 白名单 → 200 PARTIAL（D0 自条目 READY，其余空）")
     void signedPostIs200() throws Exception {
         var mvc = mvc(loopbackOnly(), accepting());
         mvc.perform(post("/api/quant/agent/data/v1/readiness").contentType("application/json")
@@ -139,8 +139,8 @@ class AgentDataAuthWebTest {
                 .content("{\"market\":\"a_share\",\"asOf\":\"2026-12-05T02:00:00Z\",\"analysisDate\":\"2026-12-05\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.ok").value(true))
-            .andExpect(jsonPath("$.dataStatus").value("NOT_READY"));
-        System.out.println("EVIDENCE-T00-12B STATUS=200 DATA_STATUS=NOT_READY");
+            .andExpect(jsonPath("$.dataStatus").value("PARTIAL"));
+        System.out.println("EVIDENCE-T00-12B STATUS=200 DATA_STATUS=PARTIAL SELF_ITEM_READY=true");
     }
 
     @Test

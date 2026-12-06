@@ -87,6 +87,10 @@ class AgentDataD09TemplateRatchetTest {
         int ready = 0;
         int notReady = 0;
         for (String dataset : ALL26) {
+            // D0 readiness 是聚合视图：probe=READY 但 load 故意抛 NOT_READY（R24 §2），不参与本棘轮
+            if ("readiness".equals(dataset)) {
+                continue;
+            }
             try {
                 AgentDatasetProvider p = provider(dataset, jdbc);
                 var probe = p.probe(new ProbeContext(dataset, "a_share", "2026-12-04"));
@@ -225,6 +229,32 @@ class AgentDataD09TemplateRatchetTest {
                 return density;
             }
         };
+    }
+    @Test
+    @DisplayName("D09-4 READY 必须带非空 count（26 项表驱动）")
+    void readyMustCarryCount() {
+        DataSource ds = ds();
+        var jdbc = new JdbcTemplate(ds);
+        int checked = 0;
+        int readyWithNull = 0;
+        for (String dataset : ALL26) {
+            try {
+                AgentDatasetProvider p = provider(dataset, jdbc);
+                var probe = p.probe(new ProbeContext(dataset, "a_share", "2026-12-05"));
+                assertNotNull(probe.status(), dataset);
+                if ("READY".equals(probe.status())) {
+                    checked++;
+                    if (probe.count() == null) {
+                        readyWithNull++;
+                    }
+                }
+            } catch (Exception ex) {
+                fail("探针异常：" + dataset + " " + ex.getMessage());
+            }
+        }
+        assertEquals(0, readyWithNull, "READY 但 count 为 null 的数据集数必须为 0");
+        assertTrue(checked > 0, "必须至少有一个 READY 数据集参与断言，实际=" + checked);
+        System.out.println("EVIDENCE-D09-COUNT READY_CHECKED=" + checked + " READY_WITH_NULL=" + readyWithNull);
     }
     private static DataSource ds() {
         String url = System.getenv("QPF_RESEARCH_ACCEPTANCE_JDBC");

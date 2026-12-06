@@ -53,14 +53,35 @@ public class MarketCorporateActionsProvider implements AgentDatasetProvider {
             String asOf = context == null || context.analysisDate() == null || context.analysisDate().isBlank()
                 ? "9999-12-31 23:59:59" : context.analysisDate() + " 23:59:59";
             // §5.6.7 ②：probe 与 load 用同一前置判据（全表是否 ≥1 行）
-            List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT 1 FROM quantpf_corporate_action LIMIT 1
-                """);
-            return rows.isEmpty() ? ReadinessProbe.notReady("无数据源：quantpf_corporate_action 0 行（未采集）")
-                : ReadinessProbe.ready(null, null, null, null);
+            Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) c, MIN(effective_date) mn, MAX(effective_date) mx
+                FROM quantpf_corporate_action
+                WHERE COALESCE(available_at,create_time) <= ?
+                """, asOf);
+            long count = ((Number) row.get("c")).longValue();
+            if (count == 0) {
+                return ReadinessProbe.notReady("无数据源：quantpf_corporate_action 0 行（未采集）");
+            }
+            return ReadinessProbe.ready(asLocalDate(row.get("mn")), asLocalDate(row.get("mx")), count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("公司行动探针失败：" + ex.getClass().getSimpleName());
         }
+    }
+
+    private static java.time.LocalDate asLocalDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof java.time.LocalDate ld) {
+            return ld;
+        }
+        if (value instanceof java.sql.Date d) {
+            return d.toLocalDate();
+        }
+        if (value instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime().toLocalDate();
+        }
+        return java.time.LocalDate.parse(String.valueOf(value).substring(0, 10));
     }
 
     @Override

@@ -49,15 +49,33 @@ public class MarketCalendarProvider implements AgentDatasetProvider {
     @Override
     public ReadinessProbe probe(ProbeContext context) {
         try {
-            List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT 1 FROM quantpf_calendar_def
-                WHERE status='ACTIVE' AND calendar_code='CN_A_SHARE' LIMIT 1
+            Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) c, MIN(d.market_local_date) mn, MAX(d.market_local_date) mx
+                FROM quantpf_calendar_day d
+                JOIN quantpf_calendar_def f ON f.pk_id = d.calendar_id
+                WHERE f.status='ACTIVE' AND f.calendar_code='CN_A_SHARE'
                 """);
-            return rows.isEmpty() ? ReadinessProbe.notReady("本地无 ACTIVE 的 A 股日历定义")
-                : ReadinessProbe.ready(null, null, null, null);
+            long count = ((Number) row.get("c")).longValue();
+            if (count == 0) {
+                return ReadinessProbe.notReady("本地无 ACTIVE 的 A 股日历数据（0 行）");
+            }
+            return ReadinessProbe.ready(asLocalDate(row.get("mn")), asLocalDate(row.get("mx")), count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("日历探针失败：" + ex.getClass().getSimpleName());
         }
+    }
+
+    private static LocalDate asLocalDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof java.time.LocalDate ld) {
+            return ld;
+        }
+        if (value instanceof java.sql.Date d) {
+            return d.toLocalDate();
+        }
+        return LocalDate.parse(String.valueOf(value).substring(0, 10));
     }
 
     @Override

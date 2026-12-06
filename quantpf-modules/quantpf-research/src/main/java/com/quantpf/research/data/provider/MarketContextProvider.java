@@ -61,15 +61,35 @@ public class MarketContextProvider implements AgentDatasetProvider {
             if (benchmarkId == null) {
                 return ReadinessProbe.notReady("本地无基准指数数据");
             }
-            List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT 1 FROM quantpf_market_bar WHERE instrument_id=? AND timeframe='DAY'
-                AND COALESCE(available_at,created_at)<=? LIMIT 1
+            Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) c, MIN(bar_time) mn, MAX(bar_time) mx
+                FROM quantpf_market_bar WHERE instrument_id=? AND timeframe='DAY'
+                AND COALESCE(available_at,created_at)<=?
                 """, benchmarkId, asOf);
-            return rows.isEmpty() ? ReadinessProbe.notReady("本地无基准指数数据")
-                : ReadinessProbe.ready(null, null, null, null);
+            long count = ((Number) row.get("c")).longValue();
+            if (count == 0) {
+                return ReadinessProbe.notReady("本地无基准指数数据（0 行）");
+            }
+            return ReadinessProbe.ready(asLocalDate(row.get("mn")), asLocalDate(row.get("mx")), count, null);
         } catch (RuntimeException ex) {
             return ReadinessProbe.notReady("基准指数探针失败：" + ex.getClass().getSimpleName());
         }
+    }
+
+    private static java.time.LocalDate asLocalDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof java.time.LocalDate ld) {
+            return ld;
+        }
+        if (value instanceof java.time.LocalDateTime ldt) {
+            return ldt.toLocalDate();
+        }
+        if (value instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime().toLocalDate();
+        }
+        return java.time.LocalDate.parse(String.valueOf(value).substring(0, 10));
     }
 
     @Override
