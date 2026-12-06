@@ -13,11 +13,13 @@
 
 ```text
 <METHOD 大写>
-path=<PATH>
-timestamp=<X-Timestamp，Unix 秒，10 位>
-nonce=<X-Nonce，[A-Za-z0-9_-]{22,128}>
+<PATH，不含 host 与 query>
+<X-Timestamp，Unix 秒，10 位>
+<X-Nonce，[A-Za-z0-9_-]{22,128}>
 <SHA256(原始 body 字节) 小写 hex，空 body 用 e3b0c442…b855>
 ```
+
+> **更正（2026-12-07 实测）**：`HmacCanonical.segment(name, value)` 只返回 `value`，`name` 仅用于异常提示，**不会拼进签名原文**。此前本文写成 `path=<PATH>` / `timestamp=<…>` 是错的，按那种格式签名会恒定 `401 AUTH_SIGNATURE_INVALID`。
 
 **头**（缺一即 401）：
 
@@ -146,18 +148,20 @@ Content-Type: multipart/form-data
 
 ```text
 POST
-path=/api/quant/integration/dify/v1/reports
-timestamp=<10 位>
-nonce=<22–128 位>
+/api/quant/integration/dify/v1/reports
+<10 位>
+<22–128 位>
 <fileSha256>
-pcode=<PCode>
-tasCode=<TASCode>
-externalReportId=<…>
-externalArtifactKey=<…>
-artifactVersion=<…>
-symbol=<…>
-market=<…>
+<PCode>
+<TASCode>
+<…>
+<…>
+<…>
+<…>
+<…>
 ```
+
+> 同样只有值、无 `name=` 前缀（12 行，顺序即上表字段顺序）。
 
 - 签的是**文件原始字节哈希 + 7 个表单值**，不是 multipart 整包（boundary 每次不同）。
 - 期望：`200 {ok,objectKey,sha256,sizeBytes,mime,uploadedAt}`；同版本同 sha 返回原 objectKey；同版本异 sha / 同 sha 异外部 ID → 409；sha 不符 → 400 `SHA_MISMATCH`；MIME 不允许 → 400 `MIME_NOT_ALLOWED`；>20 MiB → 400 `SIZE_EXCEEDED`。
