@@ -50,6 +50,10 @@ export const ALL_POST_PATHS = Object.freeze([READINESS_PATH, ...Object.values(DA
  */
 export const ADMIN_READINESS_PATH = '/api/quant/data/readiness'
 
+/** 全表计数的二次取数来源（复用既有分页接口，不新增聚合接口） */
+export const BAR_PAGE_PATH = "/api/quant/market/bar/page"
+export const MESSAGE_PAGE_PATH = "/api/quant/research/message/page"
+
 /** 治理侧 DQ 分页（admin token，非 agent 契约） */
 export const DQ_PAGE_PATH = '/api/quant/data/quality/page'
 

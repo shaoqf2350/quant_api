@@ -42,7 +42,11 @@
           <StatusTag :status="row.status" />
         </template>
       </el-table-column>
-      <el-table-column prop="count" label="count" width="100" />
+      <el-table-column label="count（窗口/全表）" width="150">
+        <template #default="{ row }">
+          <span>{{ countText(row) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="missingReason" min-width="320">
         <template #default="{ row }">
           <span :class="{ muted: !row.missingReason }">{{ row.missingReason || '（空）' }}</span>
@@ -57,7 +61,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { ADMIN_READINESS_PATH, DATASET_PATHS } from '@/api/endpoints'
+import { ADMIN_READINESS_PATH, BAR_PAGE_PATH, DATASET_PATHS, MESSAGE_PAGE_PATH } from '@/api/endpoints'
 import { getJson, currentToken } from '@/api/http'
 
 const form = reactive({
@@ -70,10 +74,37 @@ const error = ref(null)
 const summary = ref(null)
 const loading = ref(false)
 const showEvidence = import.meta.env.VITE_SHOW_EVIDENCE === "true"
+const totals = reactive({ bars: null, messages: null })
 const expandedKeys = ref([])
 
 function pathOf(name) {
   return DATASET_PATHS[name] || '（readiness）'
+}
+
+/**
+ * 双值计数：窗口值来自 readiness（count），全表值用既有分页接口二次取数。
+ * 不新增后端聚合接口；取不到时只显示窗口值，不编造。
+ */
+function countText(row) {
+  if (row.name === 'market.bars') {
+    return totals.bars == null ? String(row.count) : `${row.count} / ${totals.bars}`
+  }
+  if (row.name.startsWith('news.')) {
+    return totals.messages == null ? String(row.count) : `${row.count} / ${totals.messages}`
+  }
+  if (row.name === 'market.calendar') {
+    return `${row.count} / ${row.count}`
+  }
+  return String(row.count)
+}
+
+async function loadTotals() {
+  const [bars, messages] = await Promise.all([
+    getJson(BAR_PAGE_PATH, { pageNum: 1, pageSize: 1 }),
+    getJson(MESSAGE_PAGE_PATH, { pageNum: 1, pageSize: 1, management: true })
+  ])
+  totals.bars = bars.ok ? (bars.body?.data?.total ?? null) : null
+  totals.messages = messages.ok ? (messages.body?.data?.total ?? null) : null
 }
 
 function onExpand(row, expanded) {
@@ -107,6 +138,7 @@ async function load() {
     coverage: item.coverage
   }))
   rows.value = list
+  loadTotals()
   const acc = { READY: 0, PARTIAL: 0, NOT_READY: 0 }
   list.forEach((item) => {
     if (acc[item.status] !== undefined) {
