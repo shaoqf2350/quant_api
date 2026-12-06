@@ -1,6 +1,12 @@
 # 开发环境配置
 server:
   # 服务器的HTTP端口，默认为8080
+  # HTTPS（R26）：默认关闭；启用时由 env 注入 keystore，口令禁止写死/入仓
+  ssl:
+    enabled: ${QPF_SSL_ENABLED:false}
+    key-store: ${QPF_SSL_KEYSTORE:}
+    key-store-type: PKCS12
+    key-store-password: ${QPF_SSL_KEYSTORE_PASSWORD:}
     key-alias: ${QPF_SSL_KEY_ALIAS:qpf-server}
   port: 8080
   servlet:
