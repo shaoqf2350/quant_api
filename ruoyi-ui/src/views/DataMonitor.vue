@@ -13,6 +13,10 @@
         <span class="count-item">DATA_STATUS=<strong>{{ dataStatus }}</strong></span>
       </div>
       <el-empty v-else description="暂无 readiness 数据（接口未通或尚未返回）" :image-size="60" />
+      <el-table :data="metaRows" size="small" class="meta-table" :show-header="false">
+        <el-table-column prop="label" label="项" width="160" />
+        <el-table-column prop="value" label="值" />
+      </el-table>
     </el-card>
 
     <el-card shadow="never" class="card">
@@ -37,7 +41,7 @@
         <code>pit_version LIKE 'SYNTH-%'</code> 的换手率占位数据，待会员开通后用 daily_basic 换真）。
       </p>
       <p class="summary" v-if="summary">
-        <span class="evidence">EVIDENCE-UI-MONITOR STATUS={{ summary.status }} DQ_OPEN={{ dqOpen }} SYNTH_ROWS={{ synthRows }}</span>
+        <span v-if="showEvidence" class="evidence">EVIDENCE-UI-MONITOR STATUS={{ summary.status }} DQ_OPEN={{ dqOpen }} SYNTH_ROWS={{ synthRows }} CALENDAR_COUNT={{ calendarCount }}</span>
       </p>
     </el-card>
   </section>
@@ -58,6 +62,16 @@ const dqOpen = ref(0)
 const synthRows = ref(0)
 const loading = ref(false)
 const summary = ref(null)
+const lastCollectedAt = ref("—")
+const membership = ref("—")
+const calendarCount = ref(0)
+const showEvidence = import.meta.env.VITE_SHOW_EVIDENCE === "true"
+
+const metaRows = computed(() => [
+  { label: "最近采集时间（max coverage.to）", value: lastCollectedAt.value },
+  { label: "会员状态", value: membership.value }
+])
+
 
 const countList = computed(() => [
   { status: 'READY', value: counts.value.READY },
@@ -90,6 +104,16 @@ async function loadReadiness() {
     }
   })
   counts.value = { ...acc, total: list.length }
+  membership.value = d0.source?.membership || '—'
+  // readiness 未暴露“采集时间戳”，用已有数据集的 coverage.to 近似；
+  // 日历/字典属全量快照（覆盖全年或长期有效），会污染“最近采集”，故排除。
+  const times = list
+    .filter((item) => !item.name.startsWith('reference.') && item.name !== 'market.calendar')
+    .map((item) => item.coverage?.to)
+    .filter(Boolean)
+    .sort()
+  lastCollectedAt.value = times.length > 0 ? times[times.length - 1] : '—'
+  calendarCount.value = list.find((item) => item.name === 'market.calendar')?.count ?? 0
 }
 
 async function loadDq() {
@@ -136,4 +160,5 @@ onMounted(async () => {
 .hint { font-size: 12px; color: #909399; }
 .summary { margin: 8px 0 0; }
 .evidence { color: #67c23a; font-weight: 600; font-size: 12px; }
+.meta-table { margin-top: 8px; }
 </style>

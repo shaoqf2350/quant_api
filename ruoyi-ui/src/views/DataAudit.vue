@@ -22,7 +22,7 @@
     <p class="summary" v-if="summary">
       dataStatus={{ summary.dataStatus }} · datasets={{ rows.length }} · READY={{ summary.ready }}
       · PARTIAL={{ summary.partial }} · NOT_READY={{ summary.notReady }}
-      <span class="evidence">EVIDENCE-UI-AUDIT STATUS={{ summary.status }} DATASETS={{ rows.length }} READY={{ summary.ready }} PARTIAL={{ summary.partial }} NOT_READY={{ summary.notReady }}</span>
+      <span v-if="showEvidence" class="evidence">EVIDENCE-UI-AUDIT STATUS={{ summary.status }} DATASETS={{ rows.length }} READY={{ summary.ready }} PARTIAL={{ summary.partial }} NOT_READY={{ summary.notReady }}</span>
     </p>
     <el-table :data="rows" v-loading="loading" empty-text="暂无数据（接口未通或尚未返回）" class="table"
               row-key="name" :expand-row-keys="expandedKeys" @expand-change="onExpand">
@@ -69,6 +69,7 @@ const rows = ref([])
 const error = ref(null)
 const summary = ref(null)
 const loading = ref(false)
+const showEvidence = import.meta.env.VITE_SHOW_EVIDENCE === "true"
 const expandedKeys = ref([])
 
 function pathOf(name) {
