@@ -169,8 +169,15 @@ public class ReportUploadService {
     }
 
     private ReportArtifactRepository.BatchRow requireBatch(String pcode) {
-        return repository.findBatch(pcode).orElseThrow(() -> ReportUploadException.notFound(
+        var batch = repository.findBatch(pcode).orElseThrow(() -> ReportUploadException.notFound(
             "PCODE_NOT_FOUND", "PCode 对应的 TA-1 批次不存在"));
+        // R36：草稿态任务不得接收 TA 回写（约定：只有已提交/准备中的任务才允许外发与回写）
+        String taskStatus = repository.findTaskStatus(pcode).orElse(null);
+        if ("DRAFT".equals(taskStatus)) {
+            throw ReportUploadException.conflict("TASK_NOT_SUBMITTED",
+                "任务仍为草稿态（未提交），不能接收 TA 的报告回写；请先在系统内提交该任务");
+        }
+        return batch;
     }
 
     private static void requireMarket(ReportForm form, ReportArtifactRepository.BatchRow batch) {

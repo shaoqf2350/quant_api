@@ -47,7 +47,30 @@ public class SeminarTaskService {
     private static final Logger LOG = LoggerFactory.getLogger(SeminarTaskService.class);
     private static final String TASK = "quantpf_research_seminar_task";
     private static final String SCOPE = " AND owner_id=? AND data_scope='PRIVATE' AND team_scope_id IS NULL AND dept_scope_id IS NULL";
-    private static final String SUMMARY = "pk_id,task_code,owner_id,data_scope,title,status,preparation_status,outcome,research_period,research_profile_code,row_version,del_flag,create_time,update_time";
+    /**
+     * PCode 投影：取该任务最近一个 TA 批次的 pcode。
+     *
+     * <p>契约上 PCode 等于 {@code task_code}（本系统生成），但验收合成批次可能与
+     * {@code task_code} 不等，故以批次表的实际值为准；无批次时为 NULL。</p>
+     */
+    private static final String PCODE_COLUMN = "(SELECT b.pcode FROM quantpf_research_seminar_ta_batch b WHERE b.task_id="
+        + TASK + ".pk_id ORDER BY b.create_time DESC,b.pk_id DESC LIMIT 1) AS pcode";
+    /** TASCode 投影：该任务下全部标的作用域内的 TASCode 去重合并（TA 生成，本系统只保存）。 */
+    private static final String TAS_CODE_COLUMN = "(SELECT GROUP_CONCAT(DISTINCT s.tas_code ORDER BY s.tas_code SEPARATOR ',') "
+        + "FROM quantpf_research_seminar_subject s WHERE s.task_id=" + TASK + ".pk_id AND s.tas_code IS NOT NULL) AS tas_codes";
+    /** TA 回填统计投影：已推送（落 TASCode）/ 已回写（ta_status='DONE'）/ 失败（ta_status='FAILED'）/ 报告齐全（DONE 且 REPORT 可用+校验通过）标的数。 */
+    private static final String TA_PROGRESS_COLUMNS = "(SELECT COUNT(*) FROM quantpf_research_seminar_subject s WHERE s.task_id="
+        + TASK + ".pk_id AND s.tas_code IS NOT NULL) AS ta_pushed,"
+        + "(SELECT COUNT(*) FROM quantpf_research_seminar_subject s WHERE s.task_id="
+        + TASK + ".pk_id AND s.ta_status='DONE') AS ta_written,"
+        + "(SELECT COUNT(*) FROM quantpf_research_seminar_subject s WHERE s.task_id="
+        + TASK + ".pk_id AND s.ta_status='FAILED') AS ta_failed,"
+        + "(SELECT COUNT(DISTINCT s.tas_code) FROM quantpf_research_seminar_subject s WHERE s.task_id="
+        + TASK + ".pk_id AND s.tas_code IS NOT NULL AND s.ta_status='DONE' AND EXISTS ("
+        + "SELECT 1 FROM quantpf_research_seminar_artifact a WHERE a.task_id=s.task_id AND a.tas_code=s.tas_code "
+        + "AND a.kind='REPORT' AND a.state='AVAILABLE' AND a.validation_state='PASSED')) AS ta_report_done";
+    private static final String SUMMARY = "pk_id,task_code,owner_id,data_scope,title,status,preparation_status,outcome,research_period,research_profile_code,row_version,del_flag,create_time,update_time,"
+        + PCODE_COLUMN + "," + TAS_CODE_COLUMN + "," + TA_PROGRESS_COLUMNS;
     private static final String DETAIL = SUMMARY + ",draft_input,frozen_input_hash,current_snapshot_id,submitted_at,preparation_started_at,preparation_finished_at,finished_at,archived_at,deleted_at,deleted_by,delete_reason,missing_reason,result_summary,status_before_delete,external_research_allowed";
     private static final String EXTERNAL_DISPATCH = "(EXISTS (SELECT 1 FROM quantpf_research_market_capability c WHERE c.market_code='CN_STOCK' " +
         "AND c.asset_class='STOCK' AND c.capability_code='EXTERNAL_RESEARCH' AND c.enabled=1) " +
@@ -102,6 +125,12 @@ public class SeminarTaskService {
 
     @Transactional(readOnly = true)
     public PageResult<Summary> page(Integer pageNum, Integer pageSize, String keyword, String status, boolean deleted) {
+        return page(pageNum, pageSize, keyword, status, deleted, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<Summary> page(Integer pageNum, Integer pageSize, String keyword, String status, boolean deleted,
+                                    String taskCode) {
         var page = window(pageNum, pageSize);
         if (deleted) StpUtil.checkPermission("quant:research:seminar:restore");
         long actor = actor();
@@ -120,6 +149,19 @@ public class SeminarTaskService {
             criteria.append(" AND (title LIKE ? ESCAPE '!' OR task_code=?)");
             params.add("%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
             params.add(query);
+        }
+        String code = text(taskCode, 64, false, "taskCode");
+        if (code != null) {
+            // 任务编号 / PCode / TASCode 三个编码之间 OR：任一命中即返回。
+            criteria.append(" AND (task_code LIKE ? ESCAPE '!'"
+                + " OR EXISTS (SELECT 1 FROM quantpf_research_seminar_ta_batch b WHERE b.task_id=" + TASK
+                + ".pk_id AND b.pcode LIKE ? ESCAPE '!')"
+                + " OR EXISTS (SELECT 1 FROM quantpf_research_seminar_subject s WHERE s.task_id=" + TASK
+                + ".pk_id AND s.tas_code LIKE ? ESCAPE '!'))");
+            String like = "%" + code.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+            params.add(like);
+            params.add(like);
+            params.add(like);
         }
         long total = count("SELECT COUNT(*) FROM " + TASK + criteria, params.toArray());
         params.add(page.size()); params.add(page.offset());
@@ -512,8 +554,22 @@ public class SeminarTaskService {
             reference.requireCapability(market, asset(market), action);
             return null;
         } catch (ServiceException ex) {
-            String failure = Integer.valueOf(503).equals(ex.getCode()) ? "REFERENCE_DATA_UNAVAILABLE" : "MARKET_CAPABILITY_DISABLED";
-            return new PreparationFailure("CAPABILITY_GATE", failure, market + " / " + action + " 未获许可或参考数据不可用");
+            if (Integer.valueOf(503).equals(ex.getCode())) {
+                return new PreparationFailure("CAPABILITY_GATE", "REFERENCE_DATA_UNAVAILABLE",
+                    capabilityHint(market, action, "REFERENCE_DATA_UNAVAILABLE"));
+            }
+            // 2026-12-16 WP0：区分“未开通”与“已开通但服务端适配器未就绪”，避免把管理员引到无法修复的提示。
+            String message = ex.getMessage() == null ? "" : ex.getMessage();
+            String kind = "MARKET_CAPABILITY_DISABLED";
+            if (message.contains("ADAPTER_UNSUPPORTED") || message.contains("ADAPTER_SUPPORT_UNAVAILABLE")) {
+                kind = "ADAPTER_UNAVAILABLE";
+            } else if (message.contains("POLICY_DISABLED")) {
+                kind = "POLICY_DISABLED";
+            } else if (message.contains("NOT_REGISTERED")) {
+                kind = "NOT_REGISTERED";
+            }
+            return new PreparationFailure("CAPABILITY_GATE", "MARKET_CAPABILITY_DISABLED",
+                capabilityHint(market, action, kind));
         }
     }
 
@@ -577,6 +633,40 @@ public class SeminarTaskService {
         return switch (venue) { case "SSE" -> "SH"; case "SZSE" -> "SZ"; case "BSE" -> "BJ"; default -> throw new IllegalArgumentException(); };
     }
 
+    /** 能力门禁失败提示：按失败码区分“未获许可”与“参考数据不可用”，用业务语言并给出处理指引（替代旧的编码拼接提示）。 */
+    private static String capabilityHint(String market, String action, String failure) {
+        String marketName = switch (market) {
+            case "CN_STOCK" -> "中国内地股票";
+            case "US_STOCK" -> "美股";
+            case "CN_FUTURES" -> "国内期货";
+            case "GLOBAL_FUTURES" -> "海外期货";
+            case "FOREX" -> "外汇";
+            case "GOLD" -> "黄金";
+            case "ETF" -> "ETF";
+            default -> market;
+        };
+        String actionName = switch (action) {
+            case "SNAPSHOT" -> "盘口快照";
+            case "SCREEN" -> "初筛选股";
+            case "RESOLVE" -> "标的解析";
+            case "EXTERNAL_RESEARCH" -> "外部研判";
+            default -> action;
+        };
+        if ("REFERENCE_DATA_UNAVAILABLE".equals(failure)) {
+            return "所选市场「" + marketName + "」的「" + actionName + "」参考数据暂不可用：请先在 基础配置→市场能力配置 中确认参考数据/数据源配置后重试";
+        }
+        if ("ADAPTER_UNAVAILABLE".equals(failure)) {
+            return "所选市场「" + marketName + "」的「" + actionName + "」数据能力已开通，但服务端适配器尚未配置/未就绪：请联系管理员检查该数据能力的接口配置后重试";
+        }
+        if ("POLICY_DISABLED".equals(failure)) {
+            return "所选市场「" + marketName + "」的「" + actionName + "」数据能力未开通（未获许可）：请在 基础配置→市场能力配置→「研究取数能力（白名单）」中开通该能力后重试";
+        }
+        if ("NOT_REGISTERED".equals(failure)) {
+            return "所选市场「" + marketName + "」的「" + actionName + "」数据能力未登记：请联系管理员";
+        }
+        return "所选市场「" + marketName + "」尚未开通「" + actionName + "」数据能力（未获许可）：请在 基础配置→市场能力配置→「研究取数能力（白名单）」中开通该能力后重试";
+    }
+
     private static String asset(String market) {
         return switch (Market.valueOf(market)) {
             case CN_STOCK, US_STOCK -> "STOCK";
@@ -619,9 +709,9 @@ public class SeminarTaskService {
     @Transactional(readOnly = true)
     public PageResult<Artifact> artifacts(String id, Integer page, Integer size) {
         return children(id, page, size, "quantpf_research_seminar_artifact",
-            "pk_id,execution_id,kind,external_report_id,artifact_version,state,validation_state,brief_message_pk_id,received_at,available_at,human_review_state",
+            "pk_id,execution_id,kind,external_report_id,artifact_version,state,validation_state,brief_message_pk_id,received_at,available_at,human_review_state,tas_code",
             " AND kind IN ('REPORT','BRIEF')",
-            (r,n) -> new Artifact(num(r,1),num(r,2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),num(r,8),utc(r,9),utc(r,10),r.getString(11)));
+            (r,n) -> new Artifact(num(r,1),num(r,2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),num(r,8),utc(r,9),utc(r,10),r.getString(11),r.getString(12)));
     }
 
     private <T> PageResult<T> children(String taskId, Integer pageNum, Integer pageSize,
@@ -721,9 +811,11 @@ public class SeminarTaskService {
     }
 
     private static Summary summary(ResultSet rs) throws SQLException {
-        return new Summary(num(rs,"pk_id"),num(rs,"task_code"),num(rs,"owner_id"),rs.getString("data_scope"),rs.getString("title"),
+        return new Summary(num(rs,"pk_id"),num(rs,"task_code"),rs.getString("pcode"),rs.getString("tas_codes"),
+            num(rs,"owner_id"),rs.getString("data_scope"),rs.getString("title"),
             rs.getString("status"),rs.getString("preparation_status"),rs.getString("outcome"),rs.getString("research_period"),
-            rs.getString("research_profile_code"),rs.getLong("row_version"),rs.getBoolean("del_flag"),utc(rs,"create_time"),utc(rs,"update_time"));
+            rs.getString("research_profile_code"),rs.getLong("row_version"),rs.getBoolean("del_flag"),utc(rs,"create_time"),utc(rs,"update_time"),
+            rs.getLong("ta_pushed"),rs.getLong("ta_written"),rs.getLong("ta_failed"),rs.getLong("ta_report_done"));
     }
 
     private Detail detail(TaskRow row) {

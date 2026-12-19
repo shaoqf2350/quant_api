@@ -65,8 +65,30 @@ class DateNetDesensitizedUtilsTest {
         Date future = DateUtil.offsetDay(now, 2);
 
         assertEquals("", DateUtils.formatFriendlyTime(null));
-        assertEquals("刚刚", DateUtils.formatFriendlyTime(DateUtil.offsetSecond(now, -10)));
-        assertTrue(DateUtils.formatFriendlyTime(DateUtil.offsetMinute(now, -5)).endsWith("分钟前"));
+
+        // 边界：now 在 00:00 后 10 秒内时，now-10s 已跨到昨天；不能硬断言“刚刚”。
+        Date tenSecondsAgo = DateUtil.offsetSecond(now, -10);
+        String justNow = DateUtils.formatFriendlyTime(tenSecondsAgo);
+        if (DateUtil.isSameDay(tenSecondsAgo, now)) {
+            assertEquals("刚刚", justNow);
+        } else if (DateUtil.isSameDay(tenSecondsAgo, DateUtil.yesterday())) {
+            assertTrue(justNow.startsWith("昨天 "), justNow);
+        } else {
+            assertEquals(DateUtils.formatDateTime(tenSecondsAgo), justNow);
+        }
+
+        // 边界：now 在 00:05 前时，now-5min 已跨到昨天（跨年则直接格式化日期）；
+        // 不能用固定“分钟前”断言，按实际边界选择期望。
+        Date fiveMinutesAgo = DateUtil.offsetMinute(now, -5);
+        String five = DateUtils.formatFriendlyTime(fiveMinutesAgo);
+        if (DateUtil.isSameDay(fiveMinutesAgo, now)) {
+            assertTrue(five.endsWith("分钟前"), five);
+        } else if (DateUtil.isSameDay(fiveMinutesAgo, DateUtil.yesterday())) {
+            assertTrue(five.startsWith("昨天 "), five);
+        } else {
+            assertEquals(DateUtils.formatDateTime(fiveMinutesAgo), five);
+        }
+
         assertEquals(DateUtils.formatDateTime(future), DateUtils.formatFriendlyTime(future));
     }
 

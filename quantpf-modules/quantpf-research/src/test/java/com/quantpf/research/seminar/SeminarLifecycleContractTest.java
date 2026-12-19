@@ -41,9 +41,10 @@ class SeminarLifecycleContractTest {
 
     @Test
     void detailIsFlatAndSnowflakesAndCodesAreString() {
-        var summary = new Summary("9223372036854775807", "2026112518100000001", "9007199254740995", "PRIVATE",
+        var summary = new Summary("9223372036854775807", "2026112518100000001", "2026112518100000001", "TDL-1",
+            "9007199254740995", "PRIVATE",
             "Test", "DRAFT", "PENDING", null, "MEDIUM", "stock-research-v1", 0, false,
-            Instant.parse("2026-11-25T10:10:00Z"), Instant.parse("2026-11-25T10:10:01Z"));
+            Instant.parse("2026-11-25T10:10:00Z"), Instant.parse("2026-11-25T10:10:01Z"), 0L, 0L, 0L, 0L);
         var detail = new Detail(summary, valid(List.of()), null, null, null, null, null, null, null, null, null, null, null, null, false);
         var m = JsonMapper.builder().build();
         var tree = m.readTree(m.writeValueAsString(detail));

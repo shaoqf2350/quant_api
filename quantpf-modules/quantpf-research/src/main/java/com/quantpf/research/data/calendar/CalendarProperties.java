@@ -16,8 +16,8 @@ public class CalendarProperties {
     /** 与 {@code quantpf_calendar_def.calendar_code} 精确匹配（不是 CN_STOCK）。 */
     private String calendarCode = "CN_A_SHARE";
 
-    /** 写入 {@code quantpf_calendar_def.market_type}（既有行实测值 A_SHARE）。 */
-    private String marketType = "A_SHARE";
+    /** 写入 {@code quantpf_calendar_def.market_type}（值域 STOCK/FUTURE/FX/SPOT/INDEX，与 DDL/字典一致；历史脏值 A_SHARE 已于 2026-12-08 规范化为 STOCK）。 */
+    private String marketType = "STOCK";
 
     /** 写入 {@code quantpf_calendar_def.source_policy}：exchange_notice:YYYY / tushare:trade_cal。 */
     private String sourcePolicy = "exchange_notice:2026";

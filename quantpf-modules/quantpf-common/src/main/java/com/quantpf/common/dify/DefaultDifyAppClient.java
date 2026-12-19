@@ -37,6 +37,12 @@ public class DefaultDifyAppClient implements DifyAppClient {
     /** /v1/info 结果缓存（按业务意图，TTL 过期后重建） */
     private final ConcurrentHashMap<DifyAppType, InfoCacheEntry> infoCache = new ConcurrentHashMap<>();
 
+    /**
+     * 配置表解析器（R30）：存在时优先于 {@link DifyProperties} 兜底；未注册时为 null，行为与改造前一致。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DifyAppResolver appResolver;
+
     public DefaultDifyAppClient(WebClient webClient, DifyProperties properties, List<DifyEndpointHandler> handlers) {
         this.webClient = webClient;
         this.properties = properties;
@@ -89,6 +95,27 @@ public class DefaultDifyAppClient implements DifyAppClient {
      */
     private AppContext resolveApp(DifyAppType appType) {
         Objects.requireNonNull(appType, "appType 不能为空");
+        // R30：配置表优先（enabled=Y 且 app_code 命中）→ 未命中回落 DifyProperties
+        if (appResolver != null) {
+            try {
+                DifyAppResolver.Resolved resolved = appResolver.resolve(appType.getCode());
+                DifyAppInfo tableInfo = info(resolved.baseUrl(), resolved.apiKey(), appType);
+                DifyAppMode tableMode = DifyAppMode.of(tableInfo.mode());
+                if (tableMode != appType.getExpectedMode()) {
+                    throw new DifyApiException("Dify 应用与 apiKey 不配对：appType=" + appType
+                        + " 期望 mode=" + appType.getExpectedMode().mode() + "，实际 mode=" + tableInfo.mode());
+                }
+                log.info("Dify 应用解析（配置表）appType={} mode={} baseUrl={} apiKey={}",
+                    appType, tableMode, resolved.baseUrl(), maskKey(resolved.apiKey()));
+                return new AppContext(resolved.baseUrl(), resolved.apiKey(), tableMode, tableInfo);
+            } catch (DifyApiException ex) {
+                if (ex.getMessage() != null && ex.getMessage().startsWith("APP_NOT_CONFIGURED")) {
+                    throw ex;
+                }
+                log.warn("配置表解析失败，回落 yml/env：appType={}，error={}", appType.getCode(),
+                    ex.getClass().getSimpleName());
+            }
+        }
         DifyProperties.App app = properties.getApps().get(appType.getCode());
         if (app == null || app.getApiKey() == null || app.getApiKey().isBlank()) {
             throw new DifyApiException("未配置 Dify 应用 apiKey，appType=" + appType.getCode()

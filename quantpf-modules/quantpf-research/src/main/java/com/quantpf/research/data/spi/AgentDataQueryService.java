@@ -37,12 +37,13 @@ public class AgentDataQueryService {
         }
         AgentDataRequest request = new AgentDataRequest(dataset, str(raw, "market"), str(raw, "symbol"),
             str(raw, "asOf"), str(raw, "analysisDate"), str(raw, "period"), str(raw, "startDate"),
-            str(raw, "endDate"), str(raw, "adjust"), str(raw, "benchmark"));
+            str(raw, "endDate"), str(raw, "adjust"), str(raw, "benchmark"), context(raw));
         try {
             ProviderSlice slice = provider.load(request);
             if (slice == null) {
                 return new ProviderSlice("NOT_READY", null, new SourceInfo(null, "tushare"),
-                    List.of(new MissingItem(dataset, "源头无数据")), List.of(), Instant.now());
+                    List.of(MissingItem.of(dataset, MissingReasonCode.UPSTREAM_ERROR, "源头无数据")),
+                    List.of(), Instant.now());
             }
             return slice;
         } catch (DatasetNotReadyException ex) {
@@ -50,12 +51,19 @@ public class AgentDataQueryService {
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("dataset", dataset);
             return new ProviderSlice("NOT_READY", null, new SourceInfo(null, "tushare"),
-                List.of(new MissingItem(dataset, ex.getMessage())), List.of(), Instant.now());
+                List.of(MissingItem.of(dataset, ex.reasonCode(), ex.getMessage())),
+                List.of(), Instant.now());
         }
     }
 
     static String str(Map<String, Object> raw, String key) {
         Object value = raw == null ? null : raw.get(key);
         return value == null ? null : String.valueOf(value);
+    }
+
+    /** 只接受 Controller 验签后放入的上下文；缺失即视为旧调用方。 */
+    static ResearchContext context(Map<String, Object> raw) {
+        Object value = raw == null ? null : raw.get(ResearchContext.RAW_KEY);
+        return value instanceof ResearchContext ctx ? ctx : null;
     }
 }

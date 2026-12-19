@@ -130,7 +130,7 @@ class AgentDataT01CoverageTest {
                 """, pk + 1, pk);
             var controller = new AgentDataV1DatasetController(
                 new AgentDataQueryService(new DatasetProviderRegistry(List.of(new MarketBarsProvider(jdbc)))),
-                new AgentDataAuditService(jdbc), new com.quantpf.web.integration.IntegrationErrorWriter(), jdbc);
+                new AgentDataAuditService(jdbc), new com.quantpf.web.integration.IntegrationErrorWriter(), jdbc, new com.quantpf.research.context.ResearchContextCredentialService("", "quantpf-agent-data", 30));
             var request = new MockHttpServletRequest();
             request.setAttribute("qpf.integration.verified", "ok");
             var response = controller.marketBars(new AgentMarketBarsRequest("a_share", code,

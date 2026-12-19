@@ -54,6 +54,9 @@ public class ResearchMessageService {
     private final ResearchReferenceService reference;
     private final ResearchMessageOss oss;
     private final Snowflake snowflake;
+    /** 追加在末尾：保持既有 4 参构造前缀不变（测试与手工装配依赖该顺序）。 */
+    private final com.quantpf.research.message.cninfo.CninfoPilotProperties pilot;
+    private final com.quantpf.research.message.cninfo.MessageSourcePolicyService sourcePolicies;
 
     /** Public view is authenticated but not a management read; an unpublished edit remains invisible. */
     @Transactional(readOnly = true)
@@ -72,7 +75,8 @@ public class ResearchMessageService {
         int limit = q.getPageSize() == null ? 20 : q.getPageSize();
         if (page < 1 || page > 10000 || limit < 1 || limit > 100) throw invalid("页码或每页条数超出限制");
         var args = new MapSqlParameterSource();
-        var where = new StringBuilder(work ? WORKING_FROM : PUBLIC_FROM);
+        String publicFrom = sourceDisplayReadable() ? PUBLIC_WITH_SOURCE_FROM : PUBLIC_FROM;
+        var where = new StringBuilder(work ? WORKING_FROM : publicFrom);
         if (work && !actor.global()) { where.append(" AND m.create_by=:actor "); args.addValue("actor", actor.id()); }
         exact(where, args, field(work, "msgType", "msg_type"), "type", clean(q.getMsgType()));
         exact(where, args, field(work, "subType", "sub_type"), "sub", clean(q.getSubType()));
@@ -91,7 +95,7 @@ public class ResearchMessageService {
         if (to != null) { where.append(" AND ").append(time).append("<=:to "); args.addValue("to", work ? utc(to) : iso(to)); }
         long total = ((Number) store.query("SELECT COUNT(*) AS total" + where, args).getFirst().get("total")).longValue();
         args.addValue("limit", limit).addValue("offset", (page - 1L) * limit);
-        String selection = "SELECT m.pk_id,m.msg_code,m.published_version_no," + field(work,"msgType","msg_type") + " AS msg_type,"
+        String selection = "SELECT m.pk_id,m.msg_code,m.published_version_no,m.authenticity_score,m.authenticity_reviewed_at," + field(work,"msgType","msg_type") + " AS msg_type,"
             + field(work,"subType","sub_type") + " AS sub_type," + title + " AS title," + field(work,"summary","summary") + " AS summary,"
             + field(work,"regionScope","region_scope") + " AS region_scope," + field(work,"eventType","event_type") + " AS event_type,"
             + time + " AS msg_time," + field(work,"displayTimezone","display_timezone") + " AS display_timezone,"
@@ -103,10 +107,26 @@ public class ResearchMessageService {
         return org.dromara.common.core.domain.PageResult.build(rows, total);
     }
 
+    /**
+     * 来源公告是否可读（设计 §4.2）：展示开关 + 来源策略 display_allowed 双门禁。
+     * 任一不满足即回退为“仅人工消息”，不做部分放行。
+     */
+    private boolean sourceDisplayReadable() {
+        if (pilot == null || !pilot.isDisplayEnabled()) {
+            return false;
+        }
+        var rows = store.query("SELECT pk_id FROM quantpf_data_source WHERE source_code='CNINFO' LIMIT 1");
+        if (rows.isEmpty()) {
+            return false;
+        }
+        long sourceId = ((Number) rows.getFirst().get("pk_id")).longValue();
+        return sourcePolicies != null && sourcePolicies.canDisplay(sourcePolicies.active(sourceId));
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> detail(long id, boolean work) {
         Actor actor = actor("view");
-        if (!work) return publishedDetail(id);
+        if (!work) return withFreshScore(publishedDetail(id), id);
         management(actor);
         var m = scoped(id, actor, false, false);
         var d = body(id);
@@ -115,6 +135,67 @@ public class ResearchMessageService {
             "detail", bodyView(d), "references", draftReferences(m, d), "fileUrl", null, "editable", editable(m),
             "publiclyVisible", publicVersion(id) != null, "withdrawReason", m.get("withdraw_reason"));
         return result;
+    }
+
+    /**
+     * 附加“当前评分”（设计 2026-12-14 调整）：评分写在主表，不进入不可变发布版本，
+     * 因此已发布消息的详情也要从主表实时取，才能看到最新评分。
+     */
+    private Map<String, Object> withFreshScore(Map<String, Object> result, long id) {
+        if (result == null) {
+            return result;
+        }
+        var row = store.one("""
+            SELECT authenticity_score,authenticity_basis,authenticity_method,
+                   authenticity_reviewer_id,authenticity_reviewed_at,row_version,origin_type,status,
+                   msg_code,msg_type,sub_type,title,summary,region_scope,event_type,msg_time,available_at,display_timezone
+              FROM quantpf_research_message WHERE pk_id=? AND del_flag=0
+            """, id);
+        if (row == null) {
+            return result;
+        }
+        // 来源公告的历史 payload 只存了最少字段；用主表补齐展示所需元数据，避免页面出现“—”空白。
+        if (result.get("metadata") instanceof tools.jackson.databind.node.ObjectNode md) {
+            putIfAbsent(md, "msgCode", row.get("msg_code"));
+            putIfAbsent(md, "msgType", row.get("msg_type"));
+            putIfAbsent(md, "subType", row.get("sub_type"));
+            putIfAbsent(md, "title", row.get("title"));
+            putIfAbsent(md, "summary", row.get("summary"));
+            putIfAbsent(md, "regionScope", row.get("region_scope"));
+            putIfAbsent(md, "eventType", row.get("event_type"));
+            putIfAbsent(md, "displayTimezone", row.get("display_timezone"));
+            if (row.get("msg_time") != null) {
+                md.put("msgTime", iso(local(row.get("msg_time"))));
+            }
+            if (row.get("available_at") != null) {
+                md.put("availableAt", iso(local(row.get("available_at"))));
+            }
+        }
+        // 正文已在 detail 表保存（PDF 抽取）；历史 payload 的 detail.content 为空，这里补进响应。
+        var contentRow = store.one("SELECT content FROM quantpf_research_message_detail WHERE message_pk_id=?", id);
+        if (contentRow != null && contentRow.get("content") != null
+            && result.get("detail") instanceof tools.jackson.databind.node.ObjectNode detailNode
+            && (detailNode.path("content").isMissingNode() || detailNode.path("content").isNull())) {
+            detailNode.put("content", String.valueOf(contentRow.get("content")));
+        }
+        result.put("authenticityScore", row.get("authenticity_score"));
+        result.put("authenticityBasis", row.get("authenticity_basis"));
+        result.put("authenticityMethod", row.get("authenticity_method"));
+        result.put("authenticityReviewerId", row.get("authenticity_reviewer_id") == null ? null
+            : String.valueOf(row.get("authenticity_reviewer_id")));
+        result.put("authenticityReviewedAt", row.get("authenticity_reviewed_at") == null ? null
+            : iso(local(row.get("authenticity_reviewed_at"))));
+        result.put("originType", row.get("origin_type"));
+        result.put("rowVersion", String.valueOf(row.get("row_version")));
+        return result;
+    }
+
+    private static void putIfAbsent(tools.jackson.databind.node.ObjectNode node, String field, Object value) {
+        if (node.path(field).isMissingNode() || node.path(field).isNull()) {
+            if (value != null) {
+                node.put(field, String.valueOf(value));
+            }
+        }
     }
 
     @Transactional
@@ -341,10 +422,12 @@ public class ResearchMessageService {
         for (JsonNode r : refs) {
             if ("ATTACHMENT".equals(r.path("kind").asText())) {
                 if (history || fileUrl != null) references.add(map("kind", "ATTACHMENT", "title", r.path("title").asText()));
-            } else if ("REFERENCE".equals(r.path("kind").asText()) && r.hasNonNull("refUrl")) {
+            } else if (("REFERENCE".equals(r.path("kind").asText()) || "SOURCE".equals(r.path("kind").asText()))
+                && r.hasNonNull("refUrl")) {
                 String link;
                 try { link = safeLink(r.path("refUrl").asText()); } catch (ServiceException e) { link = null; }
-                if (link != null) references.add(map("kind", "REFERENCE", "refUrl", link));
+                if (link != null) references.add(map("kind", "REFERENCE", "refUrl", link,
+                    "title", link.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf") ? "公告原文（PDF）" : "官方原文"));
             }
         }
         return map("id", Long.toString(id), "status", "PUBLISHED", "metadata", md, "detail", payload.path("detail"),
@@ -412,15 +495,18 @@ public class ResearchMessageService {
     public Receipt reviewAuthenticity(long id, AuthenticityReview command) {
         Actor actor = actor("edit");
         var message = lock(id, actor, command == null ? null : command.expectedVersion());
-        requireEditable(message);
         checkedReason(new Command(command.expectedVersion(), command.reason(), false));
-        if (!"DRAFT".equals(text(message, "status"))) throw conflict("可信度评分只能修改在草稿或未发布的修订中；公开版本不可变");
+        String origin = text(message, "origin_type");
+        String status = text(message, "status");
+        // 评分是对“资料可信度”的评估，不改变不可变发布版本；允许已发布的人工/来源消息评分。
+        if ("AI".equals(origin)) {
+            throw new ServiceException("AI 草稿不允许自我评分：请由人工在来源消息上评估", 40311);
+        }
+        if ("WITHDRAWN".equals(status) || truth(message.get("del_flag"))) {
+            throw conflict("已撤回或已删除的消息不可评分");
+        }
         Long scoreOwner = numeric(message.get("authenticity_reviewer_id"));
         if (scoreOwner != null && !actor.global() && scoreOwner != actor.id()) throw new ServiceException("已有评分仅可由原评价人调整", 40311);
-        if (!"MANUAL".equals(text(message, "origin_type")) || message.get("source_id") != null || message.get("raw_snapshot_id") != null
-            || message.get("source_url") != null || message.get("primary_oss_id") != null) {
-            throw new ServiceException("来源材料或附件授权未完成：正式可信度评价暂不可执行", 40311);
-        }
         BigDecimal value = parseAuthenticityScore(command.score());
         String basis = clean(command.basis()), method = clean(command.method());
         if (value == null || basis == null || method == null) throw invalid("可信度评分、原始来源/证据引用和方法/版本必须填写");
@@ -429,7 +515,7 @@ public class ResearchMessageService {
         int rows = store.update("""
             UPDATE quantpf_research_message SET authenticity_score=?,authenticity_basis=?,authenticity_method=?,authenticity_reviewer_id=?,
                 authenticity_reviewed_at=?,row_version=?,update_by=?,update_time=?
-            WHERE pk_id=? AND del_flag=0 AND status='DRAFT' AND row_version=?
+            WHERE pk_id=? AND del_flag=0 AND status IN ('DRAFT','PUBLISHED') AND row_version=?
             """, value, basis, method, actor.id(), now, next, actor.id(), now, id, next - 1);
         changed(rows);
         audit(actor, id, "AUTHENTICITY_REVIEW", now, map("rowVersion", Long.toString(next), "score", value.toPlainString(),
@@ -493,7 +579,9 @@ public class ResearchMessageService {
     }
 
     private Map<String,Object> publicVersion(long id) {
-        return store.one("SELECT v.pk_id,v.version_no,v.full_payload,v.published_at,v.content_hash" + PUBLIC_FROM + " AND m.pk_id=?", id);
+        // 来源公告与人工消息共用同一详情读取；来源是否可见由 display 开关 + 策略决定。
+        String from = sourceDisplayReadable() ? PUBLIC_WITH_SOURCE_FROM : PUBLIC_FROM;
+        return store.one("SELECT v.pk_id,v.version_no,v.full_payload,v.published_at,v.content_hash" + from + " AND m.pk_id=?", id);
     }
 
     private static boolean editable(Map<String,Object> m) {
@@ -530,7 +618,8 @@ public class ResearchMessageService {
     private Row row(Map<String,Object> v) {
         return new Row(text(v,"pk_id"), text(v,"msg_code"), text(v,"msg_type"), text(v,"sub_type"), text(v,"title"), text(v,"summary"),
             text(v,"region_scope"), text(v,"event_type"), iso(v.get("msg_time")), text(v,"display_timezone"), text(v,"source_id"), text(v,"origin_type"),
-            text(v,"status"), text(v,"row_version"), intValue(v,"content_version"), integer(v,"published_version_no"), truth(v.get("publicly_visible")), truth(v.get("editable")));
+            text(v,"status"), text(v,"row_version"), intValue(v,"content_version"), integer(v,"published_version_no"), truth(v.get("publicly_visible")), truth(v.get("editable")),
+            text(v,"authenticity_score"), v.get("authenticity_reviewed_at") == null ? null : iso(local(v.get("authenticity_reviewed_at"))));
     }
     private static boolean truth(Object x) { return Boolean.TRUE.equals(x) || (x instanceof Number n && n.intValue() != 0); }
     private static Receipt receipt(Map<String,Object> m, long row) {

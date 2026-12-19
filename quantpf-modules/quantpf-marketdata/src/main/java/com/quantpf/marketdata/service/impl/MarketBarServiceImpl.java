@@ -3,7 +3,10 @@ package com.quantpf.marketdata.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.quantpf.domain.bo.MarketBarBo;
+import com.quantpf.domain.entity.InstrumentEntity;
 import com.quantpf.domain.entity.MarketBar;
+import com.quantpf.domain.enums.MarketDomain;
+import com.quantpf.domain.persistence.mapper.InstrumentMapper;
 import com.quantpf.domain.persistence.mapper.MarketBarMapper;
 import com.quantpf.domain.vo.MarketBarVo;
 import com.quantpf.marketdata.service.IMarketBarService;
@@ -18,11 +21,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * K 线行情服务实现（《详设_1 §14》）。
+ * K 线行情服务实现（《详设_1 §14》；查询增强见《2026-12-08-K线列表展示与查询增强-详细设计》§5）。
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -31,25 +39,38 @@ public class MarketBarServiceImpl implements IMarketBarService {
 
     private final MarketBarMapper marketBarMapper;
     private final cn.hutool.core.lang.Snowflake snowflake;
+    private final InstrumentMapper instrumentMapper;
 
     @Override
-    public PageResult<MarketBarVo> queryBarPage(Long instrumentId, String timeframe,
+    public PageResult<MarketBarVo> queryBarPage(Long instrumentId, String timeframe, String keyword, MarketDomain marketDomain,
                                                 LocalDateTime startTime, LocalDateTime endTime, PageQuery pageQuery) {
+        // keyword/marketDomain 先解析为标的 ID 集（AND 语义）；命中 0 个直接空页，避免 IN () 非法 SQL（设计 §7-1/§7-2）
+        Set<Long> resolvedIds = resolveInstrumentIds(keyword, marketDomain);
+        if (resolvedIds != null && resolvedIds.isEmpty()) {
+            return PageResult.build(List.of(), 0L);
+        }
         LambdaQueryWrapper<MarketBar> wrapper = new LambdaQueryWrapper<MarketBar>()
             .eq(instrumentId != null, MarketBar::getInstrumentId, instrumentId)
+            .in(resolvedIds != null, MarketBar::getInstrumentId, resolvedIds)
             .eq(timeframe != null && !timeframe.isBlank(), MarketBar::getTimeframe, timeframe)
             .ge(startTime != null, MarketBar::getBarTime, startTime)
             .le(endTime != null, MarketBar::getBarTime, endTime)
             .orderByAsc(MarketBar::getBarTime);
         Page<MarketBar> page = marketBarMapper.selectPage(pageQuery.build(), wrapper);
         List<MarketBarVo> rows = page.getRecords().stream().map(this::toVo).collect(Collectors.toList());
+        fillInstrumentInfo(rows);
         return PageResult.build(rows, page.getTotal());
     }
 
     @Override
     public MarketBarVo queryBarById(Long id) {
         MarketBar entity = marketBarMapper.selectById(id);
-        return entity == null ? null : toVo(entity);
+        if (entity == null) {
+            return null;
+        }
+        MarketBarVo vo = toVo(entity);
+        fillInstrumentInfo(List.of(vo));
+        return vo;
     }
 
     @Override
@@ -108,6 +129,57 @@ public class MarketBarServiceImpl implements IMarketBarService {
         }
         if (bo.getTurnover() != null && bo.getTurnover().signum() < 0) {
             throw new ServiceException("K线合法性校验失败（QPF-QUALITY-001）：成交额为负");
+        }
+    }
+
+    /**
+     * 解析 keyword（标的代码 OR 名称模糊）与 marketDomain（所属市场域）命中的标的 ID 集。
+     * <p>返回 {@code null} 表示无此类过滤；返回空集表示命中 0 个标的（调用方直接空页）。
+     * marketDomain 的「筛选」与「显示」共用 {@link MarketDomain#resolve}，口径不可能分叉。</p>
+     */
+    private Set<Long> resolveInstrumentIds(String keyword, MarketDomain marketDomain) {
+        boolean hasKeyword = keyword != null && !keyword.isBlank();
+        if (!hasKeyword && marketDomain == null) {
+            return null;
+        }
+        LambdaQueryWrapper<InstrumentEntity> wrapper = new LambdaQueryWrapper<>();
+        if (hasKeyword) {
+            String kw = keyword.trim();
+            wrapper.and(w -> w.like(InstrumentEntity::getInstrumentCode, kw)
+                .or().like(InstrumentEntity::getInstrumentName, kw));
+        }
+        return instrumentMapper.selectList(wrapper).stream()
+            .filter(i -> marketDomain == null
+                || marketDomain == MarketDomain.resolve(i.getMarketCode(), i.getAssetClass(), i.getProductType()))
+            .map(InstrumentEntity::getId)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
+     * 关联回填标的代码/名称/所属市场（列表与详情共用，设计 §5.2）。
+     * <p>关联标的不存在/被停用时三字段保持 null（前端显示“-”），行不丢、不报错（设计 §7-5）。</p>
+     */
+    private void fillInstrumentInfo(List<MarketBarVo> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        Set<Long> ids = rows.stream()
+            .map(MarketBarVo::getInstrumentId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+        if (ids.isEmpty()) {
+            return;
+        }
+        Map<Long, InstrumentEntity> instruments = instrumentMapper.selectBatchIds(ids).stream()
+            .collect(Collectors.toMap(InstrumentEntity::getId, Function.identity(), (a, b) -> a));
+        for (MarketBarVo row : rows) {
+            InstrumentEntity inst = row.getInstrumentId() == null ? null : instruments.get(row.getInstrumentId());
+            if (inst == null) {
+                continue;
+            }
+            row.setInstrumentCode(inst.getInstrumentCode());
+            row.setInstrumentName(inst.getInstrumentName());
+            row.setMarketLabel(MarketDomain.resolve(inst.getMarketCode(), inst.getAssetClass(), inst.getProductType()).getDesc());
         }
     }
 

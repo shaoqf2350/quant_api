@@ -26,13 +26,14 @@ public class AgentDataEnvelope {
                                          String membership) {
         List<Map<String, Object>> missing = new ArrayList<>();
         for (MissingItem item : slice.missing() == null ? List.<MissingItem>of() : slice.missing()) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("dataset", item.dataset());
-            row.put("reason", item.reason());
-            missing.add(row);
+            missing.add(item.toJson());
         }
         Map<String, Object> source = new LinkedHashMap<>();
-        source.put("provider", "tushare");
+        // provider 取切片自报的来源，缺省才回落 tushare。原先硬编码 "tushare" 会让
+        // 过渡源（SINA 等）的数据在 TA 侧被误标为 tushare，属于契约失真。
+        String provider = slice.source() == null || slice.source().provider() == null
+            || slice.source().provider().isBlank() ? "tushare" : slice.source().provider();
+        source.put("provider", provider);
         source.put("interface", dataset);
         source.put("membership", membership);
         source.put("fetchedAt", Instant.now().toString());

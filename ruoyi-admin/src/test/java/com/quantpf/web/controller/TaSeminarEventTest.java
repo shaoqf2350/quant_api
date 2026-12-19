@@ -298,4 +298,17 @@ class TaSeminarEventTest {
             throw new ServiceException("x", 409);
         });
     }
+
+    @Test
+    @DisplayName("T10c FAILED 缺 failureReason.category 时 field 用点路径（P3-4）")
+    void parseReportsNestedFailureField() {
+        String body = """
+            {"schemaVersion":"qpf.ta.event.v1","eventId":"evt-verify-field","eventSequence":1,"PCode":"%s","TASCode":"%s",
+             "market":"a_share","symbol":"600000","status":"FAILED","attempt":1,
+             "completedAt":"2026-12-07T00:00:00Z","failureReason":{"message":"行情源在窗口内无数据"}}
+            """.formatted(PCODE, TAS);
+        var invalid = assertThrows(TaSeminarEvent.Invalid.class, () -> TaSeminarEvent.parse(bytes(body), JSON));
+        assertEquals("INVALID_SCHEMA", invalid.code());
+        assertEquals("failureReason.category", invalid.field());
+    }
 }

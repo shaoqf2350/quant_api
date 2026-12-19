@@ -115,7 +115,8 @@ public final class ResearchMessageModels {
     public record Row(String id, String msgCode, String msgType, String subType, String title, String summary,
                       String regionScope, String eventType, String msgTime, String displayTimezone,
                       String sourceId, String originType, String status, String rowVersion, int contentVersion,
-                      Integer publishedVersionNo, boolean publiclyVisible, boolean editable) {}
+                      Integer publishedVersionNo, boolean publiclyVisible, boolean editable,
+                      String authenticityScore, String authenticityReviewedAt) {}
 
     public record Version(String id, int versionNo, String contentHash, String publishedAt, String availableAt,
                           String publishedBy) {}

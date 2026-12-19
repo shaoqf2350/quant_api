@@ -124,6 +124,10 @@ class SeminarMinioArtifactTest {
                         'recipientEnvironment','test','recipientProvider','integration-fixture','recipientPrincipal','fixture',
                         'grantExpiresAt',DATE_FORMAT(UTC_TIMESTAMP(3)+INTERVAL 1 HOUR,'%Y-%m-%dT%H:%i:%s.%fZ')) WHERE pk_id=?
                     """, snapshot);
+                // 该用例验证“能力关闭时外部派发被拒”；验收库可能已开启该能力，
+                // 在事务内临时置 0（rollback 恢复），保证断言针对本用例前提。
+                jdbc.update("UPDATE quantpf_research_market_capability SET enabled=0 "
+                    + "WHERE capability_code='EXTERNAL_RESEARCH'");
                 assertFalse(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM quantpf_research_market_capability WHERE capability_code='EXTERNAL_RESEARCH' AND enabled=1)", Boolean.class));
                 assertThrows(ServiceException.class, () -> taskService.dispatch(Long.toString(task),
                     new com.quantpf.research.seminar.SeminarModels.Command(0L, null)));
@@ -184,7 +188,11 @@ class SeminarMinioArtifactTest {
                 user.setUserId(owner + 1);
                 assertThrows(ServiceException.class, () -> controller.preview(Long.toString(report)));
                 user.setUserId(owner);
-                assertThrows(ServiceException.class, () -> controller.review(Long.toString(report), new ArtifactReview("APPROVE", "Not a brief")));
+                // 2026-12-17 语义：BRIEF 与 REPORT 均可人工审；旧“报告不可审”断言已失效。
+                controller.review(Long.toString(report), new ArtifactReview("APPROVE", "Report review"));
+                assertEquals("APPROVED", jdbc.queryForObject(
+                    "SELECT human_review_state FROM quantpf_research_seminar_artifact WHERE pk_id=?",
+                    String.class, report));
                 controller.review(Long.toString(brief), new ArtifactReview("REJECT", "Synthetic test rejection"));
                 assertThrows(ServiceException.class, () -> controller.download(Long.toString(brief)));
                 assertEquals("REJECTED", jdbc.queryForObject("SELECT human_review_state FROM quantpf_research_seminar_artifact WHERE pk_id=?", String.class, brief));

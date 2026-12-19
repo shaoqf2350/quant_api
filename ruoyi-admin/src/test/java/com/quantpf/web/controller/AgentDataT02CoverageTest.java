@@ -101,7 +101,7 @@ class AgentDataT02CoverageTest {
                 jdbc.update("""
                     INSERT INTO quantpf_calendar_def(pk_id,calendar_code,calendar_name,market_type,timezone,status,
                         create_time,update_time)
-                    VALUES (?, 'CN_A_SHARE','A股日历','A_SHARE','Asia/Shanghai','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+                    VALUES (?, 'CN_A_SHARE','A股日历','STOCK','Asia/Shanghai','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
                     """, def);
             }
             for (int i = 0; i < 3; i++) {

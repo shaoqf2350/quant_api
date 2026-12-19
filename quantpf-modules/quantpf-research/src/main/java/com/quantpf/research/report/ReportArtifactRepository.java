@@ -236,6 +236,20 @@ public class ReportArtifactRepository {
      * @param market  市场码
      * @param owner   任务创建者
      */
+    /**
+     * 查批次对应任务的当前状态（R36：入站回写前的状态闸门）。
+     *
+     * @param pcode 19 位 PCode
+     * @return 任务状态（DRAFT/PREPARING/FINISHED/ARCHIVED/...），无批次时为空
+     */
+    public Optional<String> findTaskStatus(String pcode) {
+        List<String> rows = jdbc.query("""
+            SELECT t.status FROM quantpf_research_seminar_ta_batch b
+            JOIN quantpf_research_seminar_task t ON t.pk_id=b.task_id
+            WHERE b.pcode=?
+            """, (rs, n) -> rs.getString(1), pcode);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
     public record BatchRow(long batchId, long taskId, String market, Long owner) {
     }
 

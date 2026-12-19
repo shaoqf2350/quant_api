@@ -139,7 +139,8 @@ public class MarketSnapshotProvider implements AgentDatasetProvider {
         data.put("volumeRatio", row.get("volume_ratio"));
         List<MissingItem> missing = new ArrayList<>();
         if (row.get("turnover_rate") == null) {
-            missing.add(new MissingItem("market.snapshot", "turnoverRate 本地为空"));
+            missing.add(MissingItem.of("market.snapshot", "turnoverRate", MissingReasonCode.EMPTY,
+                "turnoverRate 本地为空"));
         }
         return new ProviderSlice(missing.isEmpty() ? "READY" : "PARTIAL", data, new SourceInfo(null, "tushare"),
             missing, List.of(), Instant.now());

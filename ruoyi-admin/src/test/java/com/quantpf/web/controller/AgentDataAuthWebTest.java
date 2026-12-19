@@ -58,7 +58,7 @@ class AgentDataAuthWebTest {
         // 真实 writer：403/405/401 的响应体形状必须被真正断言，不能被 mock 掉
         IntegrationErrorWriter writer = new IntegrationErrorWriter();
         var controller = new AgentDataV1Controller(new DatasetReadinessService(new DatasetProviderRegistry(all26()),
-            jdbc), new AgentDataResponseFactory(), new AgentDataAuditService(jdbc), writer, jdbc);
+            jdbc), new AgentDataResponseFactory(), new AgentDataAuditService(jdbc), writer, jdbc, new com.quantpf.research.context.ResearchContextCredentialService("", "quantpf-agent-data", 30));
         return MockMvcBuilders.standaloneSetup(controller)
             .addFilters(new IntegrationIpGuardFilter(props, writer), new IntegrationHmacFilter(hmac, writer),
                 new AgentDataMethodGuardFilter(writer))

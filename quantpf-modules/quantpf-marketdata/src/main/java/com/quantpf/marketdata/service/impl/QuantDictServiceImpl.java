@@ -6,6 +6,7 @@ import com.quantpf.domain.enums.AgentRunStatus;
 import com.quantpf.domain.enums.AgentStance;
 import com.quantpf.domain.enums.AiDraftValidationStatus;
 import com.quantpf.domain.enums.BarTimeframe;
+import com.quantpf.domain.enums.MarketDomain;
 import com.quantpf.domain.enums.BriefCategory;
 import com.quantpf.domain.enums.BriefGenerationType;
 import com.quantpf.domain.enums.BriefPublishStatus;
@@ -134,6 +135,7 @@ public class QuantDictServiceImpl implements IQuantDictService {
         registerEnum("CurrencyCode", CurrencyCode.class);
         registerEnum("MarketTimezone", MarketTimezone.class);
         registerEnum("BarTimeframe", BarTimeframe.class);
+        registerEnum("MarketDomain", MarketDomain.class); // 所属市场域（K线列表展示/筛选共用口径）
         registerEnum("CalendarEndpoint", CalendarEndpoint.class); // 日历导入来源接口（施工期 Mock，补充规范 §4.2）
         registerEnum("CollectionTaskType", CollectionTaskType.class);
         registerEnum("ResearchTaskType", ResearchTaskType.class);

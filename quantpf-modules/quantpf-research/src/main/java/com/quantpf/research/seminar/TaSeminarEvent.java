@@ -166,7 +166,15 @@ public record TaSeminarEvent(String schemaVersion, String eventId, Long eventSeq
             if (failureNode == null || !failureNode.isObject()) {
                 throw new Invalid("INVALID_SCHEMA", "failureReason", "FAILED 必须给 failureReason");
             }
-            failure = new Failure(text(failureNode, "category", true, 64), text(failureNode, "message", true, MAX_TEXT));
+            // 嵌套字段用点路径回报，便于对方自检时精确定位（原来是裸 "category"/"message"）。
+            try {
+                failure = new Failure(text(failureNode, "category", true, 64),
+                    text(failureNode, "message", true, MAX_TEXT));
+            } catch (Invalid ex) {
+                String field = ex.field();
+                throw new Invalid(ex.code(), "category".equals(field) || "message".equals(field)
+                    ? "failureReason." + field : field, ex.getMessage());
+            }
             JsonNode reportNode = root.path("report");
             if (reportNode != null && !reportNode.isMissingNode() && !reportNode.isNull()) {
                 throw new Invalid("INVALID_SCHEMA", "report", "FAILED 不得携带 report");

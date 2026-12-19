@@ -92,6 +92,32 @@ public class TushareFieldMapper {
         return map;
     }
 
+    /**
+     * daily_basic 行 → 每日盘口快照（含 pe_ttm / pb / turnover_rate / turnover_rate_f / dv_ratio / total_mv）。
+     *
+     * @param row          Tushare daily_basic 行
+     * @param instrumentId 本地标的 ID
+     * @param fetchedAt    拉取时刻（UTC）
+     * @return 快照字段映射（缺失字段保持 null，禁止填 0）
+     */
+    public Map<String, Object> toMarketSnapshot(JsonNode row, long instrumentId, LocalDateTime fetchedAt) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("instrumentId", instrumentId);
+        String tradeDate = text(row, "trade_date");
+        map.put("tradeDate", tradeDate == null ? null : LocalDate.parse(tradeDate, DATE));
+        map.put("pe", decimal(row, "pe"));
+        map.put("peTtm", decimal(row, "pe_ttm"));
+        map.put("pb", decimal(row, "pb"));
+        map.put("turnoverRate", decimal(row, "turnover_rate"));
+        map.put("turnoverRateF", decimal(row, "turnover_rate_f"));
+        map.put("dvRatio", decimal(row, "dv_ratio"));
+        map.put("dvTtm", decimal(row, "dv_ttm"));
+        map.put("totalMv", decimal(row, "total_mv"));
+        map.put("circMv", decimal(row, "circ_mv"));
+        map.put("availableAt", fetchedAt);
+        return map;
+    }
+
     private static BigDecimal scale(BigDecimal value, int factor) {
         return value == null ? null : value.multiply(BigDecimal.valueOf(factor));
     }

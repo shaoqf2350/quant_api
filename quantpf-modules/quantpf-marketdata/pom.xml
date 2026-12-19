@@ -24,5 +24,10 @@
             <artifactId>quantpf-common</artifactId>
             <version>${revision}</version>
         </dependency>
+        <!-- P10 文件导入：XLSX 解析（fesod 为 EasyExcel 后继，版本由根 pom dependencyManagement 统一管理） -->
+        <dependency>
+            <groupId>org.apache.fesod</groupId>
+            <artifactId>fesod-sheet</artifactId>
+        </dependency>
     </dependencies>
 </project>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.quantpf</groupId>
+        <artifactId>quantpf-modules</artifactId>
+        <version>${revision}</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>quantpf-news-collector</artifactId>
+    <packaging>jar</packaging>
+    <description>QuantPF temporary multi-source news/announcement collector core (isolated module)</description>
+
+    <dependencies>
+        <!-- 解耦：只依赖 common 与持久化基础；不依赖 research/seminar/execution 等业务模块 -->
+        <dependency>
+            <groupId>com.quantpf</groupId>
+            <artifactId>quantpf-common</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.dromara</groupId>
+            <artifactId>ruoyi-common-mybatis</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <!-- JSON parser for collector adapters (Jackson 3 / Spring Boot 4 stack). -->
+        <dependency>
+            <groupId>org.dromara</groupId>
+            <artifactId>ruoyi-common-json</artifactId>
+            <version>${revision}</version>
+        </dependency>
+    </dependencies>
+</project>

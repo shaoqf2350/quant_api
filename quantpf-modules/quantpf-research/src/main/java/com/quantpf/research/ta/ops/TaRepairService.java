@@ -17,6 +17,10 @@ import java.util.UUID;
  * <p>本地只允许三处写：{@code subject.ta_status}、{@code ta_batch.status/error_code/accepted_at}、
  * {@code ta_anomaly.status='REPAIRING'}（仅由异常列表发起且行存在时）。
  * <b>不删改 artifact</b>、<b>不重置 last_event_sequence</b>、<b>不建 execution 行</b>。</p>
+ *
+ * <p>边界说明（详设《TA回写状态自愈与回填口径》§5.1）：任务状态推进由
+ * {@code TaSeminarIngestion.promoteTaskState} 在 PS-2 事件 APPLIED 事务内受控执行
+ * （补直回调快照 → PREPARING→DISCUSSING → 全覆盖收口 DISCUSSING→PENDING），修复服务不承担状态推进。</p>
  */
 @Service
 public class TaRepairService {

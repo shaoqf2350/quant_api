@@ -67,7 +67,8 @@ public class IntegrationHmacFilter extends OncePerRequestFilter {
             // 这里统一降级为 AUTH_KEY_UNKNOWN（401，retryable=false），日志只记异常类名，不记 secret。
             LOG.warn("D0 验签异常（已降级为 401 契约信封）：{}，path={}，requestId={}",
                 ex.getClass().getSimpleName(), path, headers.requestId());
-            writeError(response, IntegrationAuthException.keyUnknown(), headers.requestId());
+            writeError(response, new IntegrationAuthException("AUTH_SECRET_UNAVAILABLE", 401,
+                "密钥不可用（" + ex.getClass().getSimpleName() + "），请检查 secret 注入"), headers.requestId());
             return;
         }
         chain.doFilter(new CachedBodyRequest(request, rawBody), response);

@@ -85,7 +85,8 @@ public class MarketCalendarProvider implements AgentDatasetProvider {
             WHERE cd.status='ACTIVE' AND cd.calendar_code='CN_A_SHARE'
             """);
         if (calendars.isEmpty()) {
-            throw new DatasetNotReadyException("market.calendar", "未初始化 A 股日历");
+            throw new DatasetNotReadyException("market.calendar", "未初始化 A 股日历",
+                MissingReasonCode.NOT_READY);
         }
         Object calendarId = calendars.getFirst().get("pk_id");
         String timezone = String.valueOf(calendars.getFirst().get("timezone"));
@@ -99,7 +100,8 @@ public class MarketCalendarProvider implements AgentDatasetProvider {
             ORDER BY market_local_date
             """, calendarId, from.toString(), to.toString());
         if (days.isEmpty()) {
-            throw new DatasetNotReadyException("market.calendar", "本地无该区间日历：" + from + "~" + to);
+            throw new DatasetNotReadyException("market.calendar", "本地无该区间日历：" + from + "~" + to,
+                MissingReasonCode.EMPTY);
         }
         List<Map<String, Object>> sessions = jdbc.queryForList("""
             SELECT sequence_no,session_type,start_local_time,end_local_time,crosses_midnight
@@ -126,7 +128,8 @@ public class MarketCalendarProvider implements AgentDatasetProvider {
         data.put("sessions", sessions);
         List<MissingItem> missing = new ArrayList<>();
         if (sessions.isEmpty()) {
-            missing.add(new MissingItem("market.calendar", "本地无交易时段配置"));
+            missing.add(MissingItem.of("market.calendar", "sessions", MissingReasonCode.EMPTY,
+                "本地无交易时段配置"));
         }
         return new ProviderSlice(missing.isEmpty() ? "READY" : "PARTIAL", data, new SourceInfo(null, "tushare"),
             missing, List.of(), Instant.now());

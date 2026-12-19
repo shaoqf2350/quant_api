@@ -53,9 +53,10 @@ class ResearchMessageAuthenticityTest {
     void requiresBothEvidenceFieldsBeforeWriting() {
         var store = mock(ResearchMessageStore.class);
         when(store.one("SELECT UTC_TIMESTAMP(3) AS current_utc")).thenReturn(Map.of("current_utc", NOW));
-        var service = new ResearchMessageService(store, mock(ResearchReferenceService.class), mock(ResearchMessageOss.class), mock(Snowflake.class));
+        var service = new ResearchMessageService(store, mock(ResearchReferenceService.class), mock(ResearchMessageOss.class), mock(Snowflake.class), mock(com.quantpf.research.message.cninfo.CninfoPilotProperties.class), mock(com.quantpf.research.message.cninfo.MessageSourcePolicyService.class));
         try (var permissions = mockStatic(StpUtil.class); var login = mockStatic(LoginHelper.class)) {
             login.when(LoginHelper::getLoginUser).thenReturn(actor());
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
             assertThrows(ServiceException.class, () -> service.create(draft("87.25", null, "review-v1")));
             assertThrows(ServiceException.class, () -> service.create(draft(null, "A source reference", null)));
             assertThrows(ServiceException.class, () -> service.create(draft("0", "A source reference", "\t")));
@@ -74,12 +75,13 @@ class ResearchMessageAuthenticityTest {
         when(store.one(contains("FOR UPDATE"), any(Object[].class))).thenReturn(saved);
         when(store.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(1);
         when(store.update(anyString(), any(Object[].class))).thenReturn(1);
-        var service = new ResearchMessageService(store, mock(ResearchReferenceService.class), mock(ResearchMessageOss.class), mock(Snowflake.class));
+        var service = new ResearchMessageService(store, mock(ResearchReferenceService.class), mock(ResearchMessageOss.class), mock(Snowflake.class), mock(com.quantpf.research.message.cninfo.CninfoPilotProperties.class), mock(com.quantpf.research.message.cninfo.MessageSourcePolicyService.class));
         var receipt = new Draft("3", "news", null, "Test", null, "INTERNATIONAL", null, null, null, null,
             Instant.parse("2026-11-26T09:00:00Z"), Instant.parse("2026-11-26T09:00:00Z"), "Asia/Shanghai", "text",
             null, null, null, null, null, null, null, "0", "A source reference", "review-v1");
         try (var permissions = mockStatic(StpUtil.class); var login = mockStatic(LoginHelper.class)) {
             login.when(LoginHelper::getLoginUser).thenReturn(actor());
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
             login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
             assertEquals(1, service.edit(99, receipt).publishedVersionNo());
         }
@@ -99,9 +101,10 @@ class ResearchMessageAuthenticityTest {
         var jdbc = new JdbcTemplate(ds);
         var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
         var store = new ResearchMessageStore(jdbc);
-        var service = new ResearchMessageService(store, mock(ResearchReferenceService.class), mock(ResearchMessageOss.class), new Snowflake(23, 19));
+        var service = new ResearchMessageService(store, mock(ResearchReferenceService.class), mock(ResearchMessageOss.class), new Snowflake(23, 19), mock(com.quantpf.research.message.cninfo.CninfoPilotProperties.class), mock(com.quantpf.research.message.cninfo.MessageSourcePolicyService.class));
         try (var permissions = mockStatic(StpUtil.class); var login = mockStatic(LoginHelper.class)) {
             login.when(LoginHelper::getLoginUser).thenReturn(actor());
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
             permissions.when(() -> StpUtil.hasPermission("quant:research:message:edit")).thenReturn(true);
             tx.executeWithoutResult(status -> {
                 status.setRollbackOnly();
@@ -129,6 +132,76 @@ class ResearchMessageAuthenticityTest {
     }
 
     private static Map<?, ?> metadata(Map<String, Object> detail) { return (Map<?, ?>) detail.get("metadata"); }
+
+    @Test
+    void scoresPublishedSourceMessage() {
+        var store = mock(ResearchMessageStore.class);
+        when(store.one("SELECT UTC_TIMESTAMP(3) AS current_utc")).thenReturn(Map.of("current_utc", NOW));
+        when(store.one(contains("FOR UPDATE"), any(Object[].class))).thenReturn(message("PUBLISHED", "SOURCE"));
+        when(store.update(anyString(), any(Object[].class))).thenReturn(1);
+        var service = serviceWith(store);
+        var command = new com.quantpf.domain.research.message.ResearchMessageModels.AuthenticityReview(
+            "3", "87.25", "公告原文与交易所页面一致", "manual-v1", "人工评估");
+        try (var permissions = mockStatic(StpUtil.class); var login = mockStatic(LoginHelper.class)) {
+            login.when(LoginHelper::getLoginUser).thenReturn(actor());
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
+            assertEquals("4", service.reviewAuthenticity(99, command).rowVersion());
+        }
+        verify(store).update(startsWith("UPDATE quantpf_research_message SET authenticity_score"), any(Object[].class));
+    }
+
+    @Test
+    void rejectsAiSelfScoring() {
+        var store = mock(ResearchMessageStore.class);
+        when(store.one("SELECT UTC_TIMESTAMP(3) AS current_utc")).thenReturn(Map.of("current_utc", NOW));
+        when(store.one(contains("FOR UPDATE"), any(Object[].class))).thenReturn(message("PUBLISHED", "AI"));
+        var service = serviceWith(store);
+        var command = new com.quantpf.domain.research.message.ResearchMessageModels.AuthenticityReview(
+            "3", "80", "依据", "manual-v1", "人工评估");
+        try (var permissions = mockStatic(StpUtil.class); var login = mockStatic(LoginHelper.class)) {
+            login.when(LoginHelper::getLoginUser).thenReturn(actor());
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
+            var rejected = assertThrows(ServiceException.class, () -> service.reviewAuthenticity(99, command));
+            assertTrue(rejected.getMessage().contains("AI"), rejected.getMessage());
+        }
+        verify(store, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void rejectsWithdrawnMessage() {
+        var store = mock(ResearchMessageStore.class);
+        when(store.one("SELECT UTC_TIMESTAMP(3) AS current_utc")).thenReturn(Map.of("current_utc", NOW));
+        when(store.one(contains("FOR UPDATE"), any(Object[].class))).thenReturn(message("WITHDRAWN", "SOURCE"));
+        var service = serviceWith(store);
+        var command = new com.quantpf.domain.research.message.ResearchMessageModels.AuthenticityReview(
+            "3", "80", "依据", "manual-v1", "人工评估");
+        try (var permissions = mockStatic(StpUtil.class); var login = mockStatic(LoginHelper.class)) {
+            login.when(LoginHelper::getLoginUser).thenReturn(actor());
+            login.when(() -> LoginHelper.isSuperAdmin(7L)).thenReturn(true);
+            assertThrows(ServiceException.class, () -> service.reviewAuthenticity(99, command));
+        }
+        verify(store, never()).update(anyString(), any(Object[].class));
+    }
+
+    private static ResearchMessageService serviceWith(ResearchMessageStore store) {
+        return new ResearchMessageService(store, mock(ResearchReferenceService.class),
+            mock(ResearchMessageOss.class), mock(Snowflake.class),
+            mock(com.quantpf.research.message.cninfo.CninfoPilotProperties.class),
+            mock(com.quantpf.research.message.cninfo.MessageSourcePolicyService.class));
+    }
+
+    private static java.util.Map<String, Object> message(String status, String origin) {
+        var message = new HashMap<String, Object>();
+        message.put("pk_id", 99L);
+        message.put("create_by", 42L);
+        message.put("row_version", 3L);
+        message.put("status", status);
+        message.put("origin_type", origin);
+        message.put("content_version", 1);
+        message.put("published_version_no", 1);
+        return message;
+    }
 
     private static LoginUser actor() {
         var login = new LoginUser(); login.setUserId(7L); login.setUserType(UserType.SYS_USER.getUserType()); return login;

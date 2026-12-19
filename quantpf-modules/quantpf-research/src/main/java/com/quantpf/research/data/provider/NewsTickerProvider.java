@@ -9,7 +9,7 @@ import java.util.List;
 
 /** D6 news.ticker table-template provider (design 5.6.6): config only, no SQL. */
 @Component
-public class NewsTickerProvider extends AbstractTableDatasetProvider {
+public class NewsTickerProvider extends SafeLegacyNewsProvider {
 
     /** Empty constructor for reflection-based tests. */
     public NewsTickerProvider() {

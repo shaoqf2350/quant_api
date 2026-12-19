@@ -20,13 +20,16 @@ public class AgentDataV1DatasetController {
     private final AgentDataAuditService audit;
     private final IntegrationErrorWriter errors;
     private final JdbcTemplate jdbc;
+    private final com.quantpf.research.context.ResearchContextCredentialService credentials;
 
     public AgentDataV1DatasetController(AgentDataQueryService queryService, AgentDataAuditService audit,
-                                        IntegrationErrorWriter errors, JdbcTemplate jdbc) {
+                                        IntegrationErrorWriter errors, JdbcTemplate jdbc,
+                                        com.quantpf.research.context.ResearchContextCredentialService credentials) {
         this.queryService = queryService;
         this.audit = audit;
         this.errors = errors;
         this.jdbc = jdbc;
+        this.credentials = credentials;
     }
 
     private ResponseEntity<Map<String, Object>> respond(String dataset, Map<String, Object> raw,
@@ -34,6 +37,18 @@ public class AgentDataV1DatasetController {
         if (request.getAttribute(AgentDataPaths.VERIFIED_ATTRIBUTE) == null) {
             return errors.write(401, AgentDataPaths.SCHEMA_VERSION, "UNAUTHORIZED", "缺少验签结果", false,
                 request.getHeader("X-Request-Id"));
+        }
+        // 研讨取数凭证（设计 §4.3）：缺失=旧调用方（不含来源数据）；非法=403，不静默回退。
+        String credential = request.getHeader(ResearchContext.HEADER);
+        if (credential != null && !credential.isBlank()) {
+            try {
+                var verified = credentials.verify(credential);
+                raw.put(ResearchContext.RAW_KEY, new ResearchContext(verified.pCode(), verified.grantId(),
+                    verified.environment(), verified.asOf(), verified.analysisDate(), verified.expiresAt()));
+            } catch (com.quantpf.research.context.ResearchContextCredentialService.InvalidContextException ex) {
+                return errors.write(403, AgentDataPaths.SCHEMA_VERSION, "INVALID_RESEARCH_CONTEXT",
+                    ex.getMessage(), false, request.getHeader("X-Request-Id"));
+            }
         }
         String market = str(raw, "market");
         String asOf = str(raw, "asOf");

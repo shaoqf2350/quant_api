@@ -3,6 +3,7 @@ package com.quantpf.job;
 import com.quantpf.domain.enums.ResearchTaskStatus;
 import com.quantpf.domain.vo.ResearchTaskVo;
 import com.quantpf.marketdata.service.ISourceGroupService;
+import com.quantpf.marketdata.snapshot.MarketDailySnapshotService;
 import com.quantpf.research.service.IResearchService;
 import com.xxl.job.core.handler.annotation.XxlJob;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,54 @@ public class QuantPfJobHandler {
 
     private final IResearchService researchService;
     private final ISourceGroupService sourceGroupService;
+    private final MarketDailySnapshotService marketDailySnapshotService;
+    private final com.quantpf.marketdata.spot.SpotBasisInventoryService spotBasisInventoryService;
+    private final com.quantpf.research.message.cninfo.CninfoAnnouncementCollector cninfoAnnouncementCollector;
+
+    /**
+     * 郑商所仓单日报采集（P13）。建议 Cron：每个交易日 16:10（北京时间，仓单日报盘后发布）。
+     *
+     * <p>只采仓单/库存；<b>现货价不自动采</b>——没有可靠的公开源，由业务通过
+     * {@code POST /api/quant/market/spot/price} 手工录入后基差才有值。</p>
+     */
+    @XxlJob("czceWarehouseReceiptJob")
+    public void czceWarehouseReceiptJob() {
+        try {
+            com.xxl.job.core.context.XxlJobHelper.log("开始采集郑商所仓单日报");
+            var r = spotBasisInventoryService.collectCzceWarehouseReceipt(null);
+            log.info("[czceWarehouseReceiptJob] 完成 date={} 品种={} 新增={} 更新={} 跳过={}",
+                r.tradeDate(), r.products(), r.written(), r.updated(), r.skipped());
+            com.xxl.job.core.context.XxlJobHelper.log("完成 date=" + r.tradeDate()
+                + " 品种=" + r.products() + " 新增=" + r.written());
+        } catch (RuntimeException ex) {
+            log.error("[czceWarehouseReceiptJob] 失败：{}", ex.getMessage(), ex);
+            com.xxl.job.core.context.XxlJobHelper.log("仓单采集失败：" + ex.getMessage());
+            throw ex;
+        }
+    }
+
+    /**
+     * 每日收盘快照落库（P9）。建议 Cron：每个交易日 15:30（北京时间）执行一次。
+     *
+     * <p>参数为空 → 取库内最新有日线的交易日；也可在 XXL-JOB 任务参数填 {@code 20261211} 补跑指定日。
+     * 幂等由 {@code uk_dataset_natural} 保证：重复执行只会 UPDATE 同一行，不产生重复快照。</p>
+     */
+    @XxlJob("marketDailySnapshotJob")
+    public void marketDailySnapshotJob() {
+        String param = null;
+        try {
+            com.xxl.job.core.context.XxlJobHelper.log("开始构建每日收盘快照");
+            MarketDailySnapshotService.SnapshotResult r = marketDailySnapshotService.buildDailySnapshot(param);
+            log.info("[marketDailySnapshotJob] 完成 tradeDate={} 候选={} 新增={} 更新={} 跳过={}",
+                r.tradeDate(), r.scanned(), r.written(), r.updated(), r.skipped());
+            com.xxl.job.core.context.XxlJobHelper.log("完成 tradeDate=" + r.tradeDate()
+                + " 新增=" + r.written() + " 更新=" + r.updated());
+        } catch (RuntimeException ex) {
+            log.error("[marketDailySnapshotJob] 失败：{}", ex.getMessage(), ex);
+            com.xxl.job.core.context.XxlJobHelper.log("快照构建失败：" + ex.getMessage());
+            throw ex;
+        }
+    }
 
     /**
      * 新闻/公告采集（占位：待财联社/新浪/雪球授权后接入采集适配器）。
@@ -31,6 +80,46 @@ public class QuantPfJobHandler {
     @XxlJob("newsScanJob")
     public void newsScanJob() {
         log.info("[newsScanJob] 触发新闻采集调度（占位：待新闻源授权后接入采集适配器，详设_1 §25.2.1）");
+    }
+
+    /**
+     * 巨潮单源公告试点采集（设计 §3.1）。
+     *
+     * <p>建议 Cron：{@code 0 5 0/3 * * ?}（Asia/Shanghai，每 3 小时一次）。
+     * 任务参数可填 {@code 2026-12-13} 补跑指定日，或留空取今天；标的为空时用配置。
+     * 开关、来源许可任一不满足即跳过并记录原因，不发外部请求。</p>
+     */
+    @XxlJob("cninfoAnnouncementPilotJob")
+    public void cninfoAnnouncementPilotJob() {
+        String param = com.xxl.job.core.context.XxlJobHelper.getJobParam();
+        java.time.LocalDate until = null;
+        if (param != null && !param.isBlank()) {
+            try {
+                until = java.time.LocalDate.parse(param.trim());
+            } catch (RuntimeException ex) {
+                com.xxl.job.core.context.XxlJobHelper.log("参数非法，应为 yyyy-MM-dd：" + param);
+                return;
+            }
+        }
+        try {
+            com.xxl.job.core.context.XxlJobHelper.log("开始巨潮公告试点采集 until=" + until);
+            var r = cninfoAnnouncementCollector.collect(until, java.util.List.of());
+            if (r.note() != null) {
+                log.info("[cninfoAnnouncementPilotJob] 未执行：{}", r.note());
+                com.xxl.job.core.context.XxlJobHelper.log("未执行：" + r.note());
+                return;
+            }
+            log.info("[cninfoAnnouncementPilotJob] 完成 runId={} windowEnd={} fetched={} created={} updated={} duplicate={} conflict={} rejected={} fail={}",
+                r.runId(), r.windowEnd(), r.fetched(), r.created(), r.updated(), r.duplicates(), r.conflicts(),
+                r.rejected(), r.failures().size());
+            com.xxl.job.core.context.XxlJobHelper.log("完成 runId=" + r.runId() + " fetched=" + r.fetched()
+                + " created=" + r.created() + " updated=" + r.updated() + " duplicate=" + r.duplicates()
+                + " conflict=" + r.conflicts());
+        } catch (RuntimeException ex) {
+            log.error("[cninfoAnnouncementPilotJob] 失败：{}", ex.getMessage(), ex);
+            com.xxl.job.core.context.XxlJobHelper.log("采集失败：" + ex.getMessage());
+            throw ex;
+        }
     }
 
     /**

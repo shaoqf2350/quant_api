@@ -77,7 +77,8 @@ public final class DatasetNotReadyShape {
     private static void register(String dataset, String reason, String... keys) {
         List<MissingItem> missing = new ArrayList<>(keys.length);
         for (String key : keys) {
-            missing.add(new MissingItem(dataset, reason + "｜缺字段=" + key));
+            missing.add(MissingItem.of(dataset, key, MissingReasonCode.NOT_READY,
+                reason + "｜缺字段=" + key));
         }
         SHAPES.put(dataset, new Shape(dataset, List.copyOf(missing), reason));
     }
@@ -96,7 +97,8 @@ public final class DatasetNotReadyShape {
     /** 该数据集的逐字段缺失项（只读副本）。 */
     public static List<MissingItem> missingOf(String dataset) {
         Shape shape = SHAPES.get(dataset);
-        return shape == null ? List.of(new MissingItem(dataset, "待接入：该数据集尚未实现"))
+        return shape == null ? List.of(MissingItem.of(dataset, MissingReasonCode.NOT_READY,
+            "待接入：该数据集尚未实现"))
             : shape.missing();
     }
 

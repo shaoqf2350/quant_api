@@ -152,7 +152,7 @@ class TaSeminarIngestionSqlTest {
     }
 
     @Test
-    @DisplayName("T7 FAILED → subject FAILED、batch FAILED + error_code、task 不 PENDING")
+    @DisplayName("T7 FAILED → subject FAILED、batch FAILED + error_code、task 收口 PENDING")
     void failedEvent() {
         withDb((jdbc, tx, ids) -> tx.executeWithoutResult(status -> {
             status.setRollbackOnly();
@@ -166,13 +166,14 @@ class TaSeminarIngestionSqlTest {
                 "SELECT status FROM quantpf_research_seminar_ta_batch WHERE pk_id=?", String.class, f.batch()));
             assertEquals("TA_TIMEOUT", jdbc.queryForObject(
                 "SELECT error_code FROM quantpf_research_seminar_ta_batch WHERE pk_id=?", String.class, f.batch()));
-            assertEquals("DISCUSSING", jdbc.queryForObject(
+            // 2026-12-17 语义：覆盖收口后 DISCUSSING→PENDING，失败标的也计入覆盖。
+            assertEquals("PENDING", jdbc.queryForObject(
                 "SELECT status FROM quantpf_research_seminar_task WHERE pk_id=?", String.class, f.task()));
         }));
     }
 
     @Test
-    @DisplayName("T8 DONE+FAILED 混合 → ta_batch=PARTIAL_FAILED、task 仍 DISCUSSING")
+    @DisplayName("T8 DONE+FAILED 混合 → ta_batch=PARTIAL_FAILED、task 收口 PENDING")
     void mixedRollup() {
         withDb((jdbc, tx, ids) -> tx.executeWithoutResult(status -> {
             status.setRollbackOnly();
@@ -185,9 +186,10 @@ class TaSeminarIngestionSqlTest {
                 failedBody("evt-r2", 1, f.pcode(), "TA_ERROR")), "w", 1);
             assertEquals("PARTIAL_FAILED", jdbc.queryForObject(
                 "SELECT status FROM quantpf_research_seminar_ta_batch WHERE pk_id=?", String.class, f.batch()));
-            assertEquals("DISCUSSING", jdbc.queryForObject(
+            // 2026-12-17 语义：覆盖收口后 DISCUSSING→PENDING，混合结果也计入覆盖。
+            assertEquals("PENDING", jdbc.queryForObject(
                 "SELECT status FROM quantpf_research_seminar_task WHERE pk_id=?", String.class, f.task()));
-            System.out.println("EVIDENCE-T8 MIXED=PARTIAL_FAILED");
+            System.out.println("EVIDENCE-T8 MIXED=PARTIAL_FAILED TASK=PENDING");
         }));
     }
 

@@ -88,13 +88,14 @@ public class MarketCorporateActionsProvider implements AgentDatasetProvider {
     public ProviderSlice load(AgentDataRequest request) {
         if (jdbc.queryForList("SELECT 1 FROM quantpf_corporate_action LIMIT 1").isEmpty()) {
             throw new DatasetNotReadyException("market.corporate-actions",
-                "无数据源：quantpf_corporate_action 0 行（未采集）");
+                "无数据源：quantpf_corporate_action 0 行（未采集）", MissingReasonCode.EMPTY);
         }
         List<Map<String, Object>> instruments = jdbc.queryForList("""
             SELECT pk_id FROM quantpf_instrument WHERE instrument_code=? AND status='ACTIVE' LIMIT 1
             """, request.symbol());
         if (instruments.isEmpty()) {
-            throw new DatasetNotReadyException("market.corporate-actions", "本地无该标的：" + request.symbol());
+            throw new DatasetNotReadyException("market.corporate-actions", "本地无该标的：" + request.symbol(),
+                MissingReasonCode.EMPTY);
         }
         java.time.LocalDate anchor = request.analysisDate() == null ? java.time.LocalDate.now()
             : java.time.LocalDate.parse(request.analysisDate());
@@ -141,7 +142,12 @@ public class MarketCorporateActionsProvider implements AgentDatasetProvider {
         data.put("actions", actions);
         List<MissingItem> items = new ArrayList<>();
         for (String reason : missing) {
-            items.add(new MissingItem("market.corporate-actions", reason));
+            String field = reason.startsWith("recordDate") ? "recordDate"
+                : reason.startsWith("payDate") ? "payDate"
+                : reason.startsWith("detail") ? "detail" : null;
+            MissingReasonCode code = reason.startsWith("detail")
+                ? MissingReasonCode.UPSTREAM_ERROR : MissingReasonCode.EMPTY;
+            items.add(MissingItem.of("market.corporate-actions", field, code, reason));
         }
         return new ProviderSlice(items.isEmpty() ? "READY" : "PARTIAL", data, new SourceInfo(null, "tushare"),
             items, List.of(), Instant.now());

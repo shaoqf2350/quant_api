@@ -99,6 +99,10 @@ public class TaSeminarEventInbox {
         } else if (scope.deleted()) {
             outcome = QUARANTINED;
             errorCode = "TASK_DELETED";
+        } else if ("DRAFT".equals(scope.taskStatus())) {
+            // R36：草稿态任务尚未提交，不得接收 TA 的结果回调（约定：只有已提交/准备中的任务才允许外发与回写）
+            outcome = QUARANTINED;
+            errorCode = "TASK_NOT_SUBMITTED";
         } else if ("ARCHIVED".equals(scope.taskStatus())) {
             outcome = QUARANTINED;
             errorCode = "TASK_ARCHIVED";
@@ -118,6 +122,10 @@ public class TaSeminarEventInbox {
         Map<String, String> response = new java.util.LinkedHashMap<>();
         response.put("receiptId", receiptId);
         response.put("status", outcome);
+        if (errorCode != null) {
+            // R36：隔离时必须给出具体原因（TASK_NOT_SUBMITTED 等），TA 侧据此停止重试并转人工
+            response.put("reason", errorCode);
+        }
         String receiptJson = json.writeValueAsString(response);
         LocalDateTime now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(3)", LocalDateTime.class);
         Long taskId = scope == null ? null : scope.taskId();

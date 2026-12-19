@@ -52,6 +52,15 @@ public class MarketBarVo implements Serializable {
     /** 来源 */
     private String source;
 
+    /** 标的代码（关联 quantpf_instrument；关联缺失为 null，前端显示“-”） */
+    private String instrumentCode;
+
+    /** 标的名称（关联 quantpf_instrument；关联缺失为 null，前端显示“-”） */
+    private String instrumentName;
+
+    /** 所属市场（MarketDomain 映射：股票/期货/外汇/美股/币圈/指数/其他） */
+    private String marketLabel;
+
     /** 创建时间 */
     private LocalDateTime createdAt;
 }

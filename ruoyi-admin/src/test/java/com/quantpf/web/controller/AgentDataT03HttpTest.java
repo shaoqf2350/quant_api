@@ -39,7 +39,7 @@ class AgentDataT03HttpTest {
         var controller = new AgentDataV1DatasetController(
             new AgentDataQueryService(new DatasetProviderRegistry(List.of(new MarketContextProvider(jdbc),
                 new MarketCorporateActionsProvider(jdbc)))), new AgentDataAuditService(jdbc),
-            new IntegrationErrorWriter(), jdbc);
+            new IntegrationErrorWriter(), jdbc, new com.quantpf.research.context.ResearchContextCredentialService("", "quantpf-agent-data", 30));
         return MockMvcBuilders.standaloneSetup(controller).build();
     }
 

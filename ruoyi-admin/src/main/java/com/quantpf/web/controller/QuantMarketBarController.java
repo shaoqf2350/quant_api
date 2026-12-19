@@ -2,6 +2,7 @@ package com.quantpf.web.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.quantpf.domain.bo.MarketBarBo;
+import com.quantpf.domain.enums.MarketDomain;
 import com.quantpf.domain.vo.MarketBarVo;
 import com.quantpf.marketdata.service.IMarketBarService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,10 +46,12 @@ public class QuantMarketBarController extends BaseController {
     @GetMapping("/page")
     public R<PageResult<MarketBarVo>> page(@RequestParam(required = false) Long instrumentId,
                                            @RequestParam(required = false) String timeframe,
+                                           @RequestParam(required = false) String keyword,
+                                           @RequestParam(required = false) MarketDomain marketDomain,
                                            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startTime,
                                            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endTime,
                                            PageQuery pageQuery) {
-        return R.ok(marketBarService.queryBarPage(instrumentId, timeframe, startTime, endTime, pageQuery));
+        return R.ok(marketBarService.queryBarPage(instrumentId, timeframe, keyword, marketDomain, startTime, endTime, pageQuery));
     }
 
     @SaCheckPermission("quant:kline:list")

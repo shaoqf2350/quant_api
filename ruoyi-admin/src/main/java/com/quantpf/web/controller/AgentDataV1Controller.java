@@ -42,14 +42,17 @@ public class AgentDataV1Controller {
     private final AgentDataAuditService audit;
     private final IntegrationErrorWriter errors;
     private final JdbcTemplate jdbc;
+    private final com.quantpf.research.context.ResearchContextCredentialService credentials;
 
     public AgentDataV1Controller(DatasetReadinessService service, AgentDataResponseFactory factory,
-                                 AgentDataAuditService audit, IntegrationErrorWriter errors, JdbcTemplate jdbc) {
+                                 AgentDataAuditService audit, IntegrationErrorWriter errors, JdbcTemplate jdbc,
+                                 com.quantpf.research.context.ResearchContextCredentialService credentials) {
         this.service = service;
         this.factory = factory;
         this.audit = audit;
         this.errors = errors;
         this.jdbc = jdbc;
+        this.credentials = credentials;
     }
 
     /**
@@ -72,8 +75,20 @@ public class AgentDataV1Controller {
                 "market / asOf / analysisDate 均为必填", false, requestId);
         }
         long start = System.nanoTime();
+        com.quantpf.research.data.spi.ResearchContext context = null;
+        String credential = request.getHeader(com.quantpf.research.data.spi.ResearchContext.HEADER);
+        if (credential != null && !credential.isBlank()) {
+            try {
+                var verified = credentials.verify(credential);
+                context = new com.quantpf.research.data.spi.ResearchContext(verified.pCode(), verified.grantId(),
+                    verified.environment(), verified.asOf(), verified.analysisDate(), verified.expiresAt());
+            } catch (com.quantpf.research.context.ResearchContextCredentialService.InvalidContextException ex) {
+                return errors.write(403, AgentDataPaths.SCHEMA_VERSION, "INVALID_RESEARCH_CONTEXT",
+                    ex.getMessage(), false, requestId);
+            }
+        }
         List<DatasetReadinessService.Item> items = service.checkAll(body.datasets(), body.market(), body.asOf(),
-            body.analysisDate());
+            body.analysisDate(), context);
         Instant fetchedAt = Instant.now();
         Map<String, Object> response = factory.readiness(body.asOf(), body.analysisDate(),
             audit.membership(jdbc), items, fetchedAt);

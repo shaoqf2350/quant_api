@@ -36,10 +36,12 @@ public class AgentDataResponseFactory {
             }
             if (!"READY".equals(item.status()) && !"PARTIAL".equals(item.status())) {
                 anyNotReady = true;
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("dataset", item.name());
-                m.put("reason", item.missingReason());
-                missing.add(m);
+                // D0 是 26 项总览：细粒度原因码由各数据集接口的 provider 给出；
+                // 总览只保证“未就绪”这一层可结构化，旧 dataset/reason 字段仍保留。
+                MissingItem itemMissing = MissingItem.of(item.name(), MissingReasonCode.NOT_READY,
+                    item.missingReason() == null || item.missingReason().isBlank()
+                        ? "未提供缺失原因" : item.missingReason());
+                missing.add(itemMissing.toJson());
             }
             if ("READY".equals(item.status())) {
                 anyReady = true;

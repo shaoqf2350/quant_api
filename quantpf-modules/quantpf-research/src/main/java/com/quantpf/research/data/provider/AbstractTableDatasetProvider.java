@@ -4,6 +4,8 @@ import com.quantpf.research.data.calendar.TradingDayWindow;
 import com.quantpf.research.data.spi.AgentDataRequest;
 import com.quantpf.research.data.spi.AgentDatasetProvider;
 import com.quantpf.research.data.spi.DatasetNotReadyException;
+import com.quantpf.research.data.spi.MissingItem;
+import com.quantpf.research.data.spi.MissingReasonCode;
 import com.quantpf.research.data.spi.ProbeContext;
 import com.quantpf.research.data.spi.ProviderSlice;
 import com.quantpf.research.data.spi.ReadinessProbe;
@@ -216,7 +218,8 @@ public abstract class AbstractTableDatasetProvider implements AgentDatasetProvid
             rows = jdbc.queryForList("SELECT * FROM " + table() + " WHERE " + expr + " BETWEEN ? AND ? ORDER BY "
                 + expr + " DESC LIMIT " + LOAD_LIMIT, lower, upper);
         } catch (RuntimeException ex) {
-            throw new DatasetNotReadyException(dataset(), "读取失败：" + table());
+            throw new DatasetNotReadyException(dataset(), "读取失败：" + table(),
+                MissingReasonCode.UPSTREAM_ERROR);
         }
         if (rows.isEmpty()) {
             if (density() == Density.SPARSE && tableHasAnyRow()) {
@@ -227,12 +230,14 @@ public abstract class AbstractTableDatasetProvider implements AgentDatasetProvid
                     List.of(), Instant.now());
             }
             if (density() == Density.DENSE) {
-                throw new DatasetNotReadyException(dataset(), "窗口内 0 行，疑似采集中断：" + table());
+                throw new DatasetNotReadyException(dataset(), "窗口内 0 行，疑似采集中断：" + table(),
+                    MissingReasonCode.EMPTY);
             }
-            throw new DatasetNotReadyException(dataset(), "无数据源：" + table() + " 0 行（未采集）");
+            throw new DatasetNotReadyException(dataset(), "无数据源：" + table() + " 0 行（未采集）",
+                MissingReasonCode.EMPTY);
         }
         List<Map<String, Object>> items = new ArrayList<>(rows.size());
-        List<com.quantpf.research.data.spi.MissingItem> missing = new ArrayList<>();
+        List<MissingItem> missing = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", row.containsKey("pk_id") ? row.get("pk_id") : row.get("id"));
@@ -243,7 +248,7 @@ public abstract class AbstractTableDatasetProvider implements AgentDatasetProvid
             items.add(item);
             for (String col : requiredColumns()) {
                 if (row.get(col) == null) {
-                    missing.add(new com.quantpf.research.data.spi.MissingItem(dataset(),
+                    missing.add(MissingItem.of(dataset(), col, MissingReasonCode.EMPTY,
                         "字段 " + col + " 为空（id=" + item.get("id") + "）"));
                     break;
                 }

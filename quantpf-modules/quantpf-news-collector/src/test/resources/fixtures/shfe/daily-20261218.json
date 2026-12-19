@@ -1,0 +1,33 @@
+{
+  "update_date": "20261218 14:03:01",
+  "report_date": "20261218",
+  "o_trade_day": "",
+  "o_curinstrument": [
+    {
+      "PRODUCTID": "cu_f",
+      "PRODUCTNAME": "铜",
+      "DELIVERYMONTH": "2701",
+      "OPENPRICE": 93020,
+      "HIGHESTPRICE": 93860,
+      "LOWESTPRICE": 92680,
+      "CLOSEPRICE": "",
+      "SETTLEMENTPRICE": "",
+      "VOLUME": 70181,
+      "OPENINTEREST": 155877,
+      "TURNOVER": 3269167.945
+    },
+    {
+      "PRODUCTID": "cu_f",
+      "PRODUCTNAME": "铜",
+      "DELIVERYMONTH": "2702",
+      "OPENPRICE": 91070,
+      "HIGHESTPRICE": 91960,
+      "LOWESTPRICE": 90600,
+      "CLOSEPRICE": "",
+      "SETTLEMENTPRICE": "",
+      "VOLUME": 92920,
+      "OPENINTEREST": 161262,
+      "TURNOVER": 4237458.995
+    }
+  ]
+}

@@ -45,6 +45,12 @@ public class DatasetReadinessService {
      * @return 顺序结果
      */
     public List<Item> checkAll(List<String> datasets, String market, String asOf, String analysisDate) {
+        return checkAll(datasets, market, asOf, analysisDate, null);
+    }
+
+    /** 带研讨上下文的 D0：只让“有凭证 + 有许可”的来源消息参与计数，旧调用方传 null。 */
+    public List<Item> checkAll(List<String> datasets, String market, String asOf, String analysisDate,
+                               ResearchContext context) {
         List<String> targets = new ArrayList<>();
         if (datasets == null || datasets.isEmpty()) {
             targets.addAll(DatasetProviderRegistry.ORDERED);
@@ -60,7 +66,7 @@ public class DatasetReadinessService {
         LocalDateTime asOfAt = parseAsOf(asOf);
         List<CompletableFuture<Item>> futures = new ArrayList<>();
         for (String name : targets) {
-            futures.add(CompletableFuture.supplyAsync(() -> probeOne(name, market, analysisDate, asOfAt), POOL)
+            futures.add(CompletableFuture.supplyAsync(() -> probeOne(name, market, analysisDate, asOfAt, context), POOL)
                 .orTimeout(300, TimeUnit.MILLISECONDS)
                 .handle((item, error) -> error == null ? item : notReady(name, error)));
         }
@@ -71,13 +77,13 @@ public class DatasetReadinessService {
         return items;
     }
 
-    private Item probeOne(String name, String market, String analysisDate, LocalDateTime asOf) {
+    private Item probeOne(String name, String market, String analysisDate, LocalDateTime asOf, ResearchContext context) {
         Item cached = readCache(name, market, asOf);
         if (cached != null) {
             return cached;
         }
         AgentDatasetProvider provider = registry.get(name);
-        ReadinessProbe probe = provider.probe(new ProbeContext(name, market, analysisDate));
+        ReadinessProbe probe = provider.probe(new ProbeContext(name, market, analysisDate, context));
         return new Item(name, probe.status(), probe.coverageFrom(), probe.coverageTo(), probe.count(),
             probe.missingReason());
     }

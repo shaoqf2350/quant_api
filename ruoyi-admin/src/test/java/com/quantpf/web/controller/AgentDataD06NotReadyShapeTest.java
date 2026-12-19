@@ -1,7 +1,10 @@
 package com.quantpf.web.controller;
 
 import com.quantpf.research.data.provider.MarketBarsProvider;
+import com.quantpf.research.data.provider.NewsAnnouncementsProvider;
 import com.quantpf.research.data.spi.AgentDataRequest;
+import com.quantpf.research.message.cninfo.CninfoPilotProperties;
+import com.quantpf.research.message.cninfo.MessageSourcePolicyService;
 import com.quantpf.research.data.spi.AgentDataResponseFactory;
 import com.quantpf.research.data.spi.AgentDatasetProvider;
 import com.quantpf.research.data.spi.DatasetReadinessService;
@@ -45,6 +48,12 @@ class AgentDataD06NotReadyShapeTest {
         "reference.trading-constraints");
 
     private static AgentDatasetProvider newProvider(String dataset, org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+        // D7 现在是带 CninfoPilotProperties/MessageSourcePolicyService 的构造器；
+        // 空 provider 用例只测“无凭证旧路径”，用默认关闭的 pilot 即可。
+        if ("news.announcements".equals(dataset)) {
+            return new NewsAnnouncementsProvider(jdbc, 5, new CninfoPilotProperties(),
+                new MessageSourcePolicyService(jdbc));
+        }
         StringBuilder sb = new StringBuilder();
         for (String part : dataset.split("[.-]")) {
             sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));

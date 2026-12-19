@@ -77,6 +77,8 @@ public class ReportUploadController {
             requestId = ensureRequestId(requestId);
             ReportUploadResult result = service.upload(form, bytes, file.getContentType(), requestId);
             Map<String, Object> payload = new LinkedHashMap<>();
+            // 成功体透出 requestId，便于 TA 侧与审计日志串联（追加字段，向后兼容）
+            payload.put("requestId", requestId);
             payload.put("objectKey", result.objectKey());
             payload.put("sha256", result.sha256());
             payload.put("sizeBytes", result.sizeBytes());

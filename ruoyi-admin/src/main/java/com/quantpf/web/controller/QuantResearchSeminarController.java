@@ -48,9 +48,10 @@ public class QuantResearchSeminarController {
     @SaCheckPermission(PERM + "list")
     @GetMapping("/page")
     public R<PageResult<Summary>> page(@RequestParam(required = false) String keyword,
+                                                  @RequestParam(required = false) String taskCode,
                                        @RequestParam(required = false) String status,
                                        @RequestParam(defaultValue = "false") boolean deleted, PageQuery page) {
-        return R.ok(service.page(page.getPageNum(), page.getPageSize(), keyword, status, deleted));
+        return R.ok(service.page(page.getPageNum(), page.getPageSize(), keyword, status, deleted, taskCode));
     }
 
     @SaCheckPermission(PERM + "view")

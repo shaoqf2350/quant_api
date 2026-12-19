@@ -1,0 +1,228 @@
+# =============================================================================
+# 过渡期免费数据源接入配置（2026-12-13）
+#
+# 本文件集中管理「过渡期免费数据源」的全部开关与口径，目的只有一个：
+# 让任何人在任何时候都能一眼看出**这批数据来自哪里、能不能给 TA 用、怎么关掉**。
+#
+# 背景：Tushare 计划 2027 年 1-2 月接入，在此之前用免费公开接口过渡。
+#       免费源的数据在 quantpf_data_raw_snapshot.authorization_status 上如实记为
+#       PENDING（未完成授权审核），这是**数据事实**，任何代码都不得改写它。
+#
+# 每个数据源的引入都必须在下方写明：实测可用性、单位口径、能提供/不能提供什么。
+# 改动任何一项口径前，请先看对应适配器类的 javadoc，那里有实测样本。
+# =============================================================================
+
+# =============================================================================
+# ★ 开关位置速查（2026-12-13 补注，专治「时间久了忘了在哪改」）
+#
+# 【本文件在哪】
+#   仓库相对路径：quant_api/ruoyi-admin/src/main/resources/application-marketdata.yml
+#   本机绝对路径：D:\workspace\quant\quant_api\ruoyi-admin\src\main\resources\application-marketdata.yml
+#   打包后位置：  ruoyi-admin\target\ruoyi-admin.jar 内的 BOOT-INF/classes/application-marketdata.yml
+#   由 application.yml 中 `spring.config.import: optional:classpath:application-marketdata.yml` 引入
+#
+# 【要关的开关叫什么】
+#   quantpf.agent-data.transitional-release.enabled            总开关  false=不放行 true=放行
+#   quantpf.agent-data.transitional-release.allowed-sources    放行名单（填 bar.source 的值）
+#   本文件内对应位置：文件末尾 `quantpf:` → `agent-data:` → `transitional-release:`
+#
+# 【⚠ 最重要的一条：本文件的值「可能被启动参数覆盖」】
+#   Spring Boot 配置优先级：命令行参数 > 环境变量 > 本 YAML 文件。
+#   2026-12-13 实测到的真实情况：
+#     · 本文件写的是 enabled: false；
+#     · 但当时运行中的后端进程（PID 41844）命令行带了
+#         --quantpf.agent-data.transitional-release.enabled=true
+#     · 所以接口 /api/quant/transitional/release 实际返回 active=true。
+#   ⇒ 如果你改了本文件却发现没生效，请先去看「启动命令」而不是继续改这里。
+#
+# 【一共可能在 3 个地方被设置，改之前先确认是哪一处】
+#   ① 本文件            quantpf.agent-data.transitional-release.enabled
+#   ② 启动脚本          quant_api 同级 tools\run-backend-8443.bat
+#                        （截至 2026-12-13 该脚本**没有**设置此参数 →
+#                          用它启动时，本文件的 false 才是生效值）
+#   ③ 临时手动启动命令  直接追加
+#                        --quantpf.agent-data.transitional-release.enabled=false
+#   判断当前是哪一处生效：调接口看 active，或看 java 进程命令行。
+#
+# 【改完怎么生效】
+#   启动时读取，**不支持热加载**。改完必须重启后端：
+#     tools\stop-services.bat  →  tools\start-services.bat
+#   注意：重启/打包前必须先停 8443，否则 jar 被占用会报 Unable to rename。
+#
+# 【怎么验证改对了】
+#   GET https://127.0.0.1:8443/api/quant/transitional/release
+#   （需登录态：请求头 Authorization: Bearer <token> + clientid: <clientId>）
+#   看返回的 "active" 字段：true=正在放行；返回里 howToChange 也会回显当前口径。
+#
+# 【生产前必做 4 步】
+#   1) enabled 改回 false，并确认启动脚本/命令行没有又把它打开；
+#   2) 完成各免费源的保存/再分发授权确认；
+#   3) 审核通过后把数据快照的 authorization_status 从 PENDING 改成 APPROVED；
+#   4) 确认 TA 响应里不再出现 TRANSITIONAL_SOURCE 标签。
+# =============================================================================
+
+quantpf:
+  marketdata:
+    # -------------------------------------------------------------------------
+    # 新浪财经（SINA）—— 过渡期主数据源
+    # 实测可用：2026-12-12
+    #   * 期货主连日线：symbol = 品种代码 + "0"（RB0/AU0/SC0…），
+    #     返回 d/o/h/l/c/v/p/s（日期/开/高/低/收/量/持仓量/结算价）
+    #   * A股日线：symbol = sh600000 / sz000333，返回 day/open/high/low/close/volume
+    # 单位口径（关键，实测）：
+    #   * A股 volume 已是「股」→ 本系统**不再 ×100**（与东财/腾讯相反，切勿统一处理）
+    #   * 期货 volume 为「手」→ 原样入库
+    # 不能提供：成交额、换手率、复权因子（这些必须由腾讯补充）
+    # 已知限制：A股单次最多约 1023 根（≈4 年），拿不到 2008 起的历史 → 用腾讯倒推
+    # 不支持：文华风格 RB9999 / RB8888；加权(8888)序列新浪完全没有
+    # -------------------------------------------------------------------------
+    sina:
+      enabled: true
+      futures-daily-url: https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_x=/InnerFuturesNewService.getDailyKLine
+      stock-daily-url: https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData
+      # 主动限速：两次外网请求最小间隔（毫秒）。调小会被封，调大只是慢，不要为提速而改小。
+      min-interval-ms: 1500
+      max-raw-chars: 2000000
+
+    # -------------------------------------------------------------------------
+    # 腾讯财经（TENCENT）—— 复权口径与 2008 起历史的补充源
+    # 实测可用：2026-12-12
+    #   * 三种口径齐全：qfq 前复权 / hfq 后复权 / 空 不复权
+    #   * 支持任意日期区间（实测 2008-01-01 起 487 根完整返回）
+    #   * **单次最多返回区间内最后 640 根** → 取历史必须按 ≤2 年分段，否则漏最早的段
+    # 单位口径（关键）：volume 是「手」→ 落库需 ×100 成「股」
+    # 字段位序陷阱：返回行是 [日期, 开, 收, 高, 低, 量]，
+    #   **第2位是收盘、第3位是最高**，不是常见的 OHLC 顺序；按错位取值会把高低互换
+    # 不能提供：成交额、换手率
+    # 复权数据落库去向：qfq/hfq 写独立表 quantpf_market_bar_adjusted（见 V1_56_0），
+    #   不复权写 quantpf_market_bar 主表。原因：主表唯一键不含口径，混写会互相撞键。
+    # -------------------------------------------------------------------------
+    tencent:
+      enabled: true
+      kline-url: https://web.ifzq.gtimg.cn/appstock/app/fqkline/get
+      max-bars-per-request: 640
+      min-interval-ms: 1500
+      max-raw-chars: 2000000
+
+    # -------------------------------------------------------------------------
+    # 东方财富（EASTMONEY）—— K线接口当前网络层不可用，仅保留代码
+    # 实测（2026-12-12）：
+    #   * push2his.eastmoney.com / push2 / push2delay：TCP 能连，TLS 被服务端掐断
+    #     （curl: schannel server closed abruptly；Python RemoteDisconnected）
+    #   * quote.eastmoney.com / datacenter-web.eastmoney.com：正常（200）
+    # 因此 K线走新浪，东财仅在其 datacenter 报表上做大商所兜底（见 exchange 段）。
+    # 网络恢复后可直接切回，代码无需改动。
+    # -------------------------------------------------------------------------
+    eastmoney:
+      enabled: true
+      min-interval-ms: 1500
+      max-raw-chars: 400000
+
+    # -------------------------------------------------------------------------
+    # 交易所官网（EXCHANGE）—— 加权线(8888)合成的数据底座
+    #
+    # 为什么需要它：用户已授权「加权线若算法能保证准确，允许用交易所数据自己合成」。
+    #   加权 = 同日全部在市合约按持仓量加权（详见 WeightedIndexCalculator 的算法注释）。
+    #
+    # 各所实测（2026-12-12）：
+    #   * 上期所 SHFE：kxYYYYMMdd.dat → JSON，单日 333 合约，字段齐全（含结算价/成交额）
+    #   * 能源中心 INE：沿用上期所站点结构
+    #   * 郑商所 CZCE：FutureDataDaily.txt → "|" 分隔定宽文本，**必须用 https**
+    #     （http 会 301 重定向，Java HttpClient 默认不跟随，会导致批量重算整体失败）
+    #     数字带千分位逗号，解析前必须清洗
+    #   * 大商所 DCE：官网 412 反爬，实测无法绕过
+    #     → 改由东财 datacenter 报表 RPT_FUTU_INDEX 兜底
+    #     （实测单日 3913 合约、8 页 × 500，一个接口覆盖全市场，字段含开高低收/量/持仓，
+    #      但**不含结算价与成交额**，这两项留 NULL，不填 0）
+    #
+    # 加权结果落库口径：
+    #   * source = DERIVED_WEIGHTED（与原生来源明确区分）
+    #   * pit_version = weighted-oi-v1（算法版本；口径变更必须递增）
+    #   * 成交额【口径决策 2026-12-13】：**数据库统一存「元」**，跨品种可直接聚合；
+    #     页面展示允许换算成「万元」（仅展示层换算，不得回写库）。
+    #     ! 当前代码仍是交易所原口径「万元」直存，**尚未实施**，见交接文档 D4；
+    #      实施前请勿据此注释判断库内单位，实际以 V1_5x 脚本与 WeightedIndexService 为准。
+    #   * 交易所原始返回是「万元」，转换点在 WeightedIndexService（待改）。
+    # -------------------------------------------------------------------------
+    exchange:
+      enabled: true
+      shfe-daily-url: https://www.shfe.com.cn/data/tradedata/future/dailydata/kx{date}.dat
+      czce-daily-url: https://www.czce.com.cn/cn/DFSStaticFiles/Future/{yyyy}/{date}/FutureDataDaily.txt
+      eastmoney-futu-report-url: https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_FUTU_INDEX&columns=ALL&pageSize=500&pageNumber={page}&sortColumns=SECUCODE&sortTypes=1&filter=(TRADE_DATE%3D%27{date}%27)
+      min-interval-ms: 1200
+      # 大商所官网实测 412，不配 URL；如需重试请看 ExchangeDailyAdapter.fetchViaEastmoney
+      product-exchange:
+        RB: SHFE
+        AU: SHFE
+        SC: INE
+        FG: CZCE
+        SA: CZCE
+        UR: CZCE
+        MA: CZCE
+        M: DCE
+
+  # ===========================================================================
+  # 过渡期数据对 TA 的联调放行开关
+  #
+  # ★ 改这一块之前，请先读本文件顶部的《开关位置速查》——
+  #   启动命令行参数会覆盖这里的值，只改这里可能不生效。
+  #
+  # 【这是什么】
+  #   过渡期免费源入库的数据，在快照表 authorization_status 上如实记为 PENDING
+  #   （即「授权未完成审核」）。按设计这些数据默认**不得对 TradingAgents 外发**。
+  #   但联调阶段需要 TA 能读到它们才能验证链路，于是提供本开关：
+  #   它**不修改任何数据行、不修改快照状态**，只在 D1 响应的 warnings 里
+  #   追加一条 TRANSITIONAL_SOURCE:market.bars=<来源>(TEST/UNVERIFIED) 标签，
+  #   让 TA 侧明确知道「这批是过渡源、未过审、不能当最终结论依据」。
+  #
+  # 【默认值】enabled: false（关闭）。关闭时行为与放行机制引入前完全一致。
+  #
+  # 【谁能改】只能改配置文件/启动参数，**不提供**通过接口或数据库改的入口，
+  #   这样放行这件事永远留痕在部署记录里，不会被人悄悄打开。
+  #
+  # 【生产前必须做什么】
+  #   1) 把 enabled 改回 false；
+  #   2) 完成各免费源的保存/再分发授权确认；
+  #   3) 审核通过后把快照 authorization_status 改成 APPROVED；
+  #   4) 确认 TA 侧不再出现 TRANSITIONAL_SOURCE 标签。
+  #
+  # 【当前放行谁】只有 SINA（过渡期主数据源）。TENCENT/EASTMONEY/DERIVED_WEIGHTED
+  #   暂不放行，需要时逐个加进 allowed-sources 并在变更记录里写明原因。
+  # ===========================================================================
+  agent-data:
+    transitional-release:
+      # ---------------------------------------------------------------------
+      # ★★ 总开关的含义（2026-12-13 按用户要求逐字写清，别再靠记忆）★★
+      #
+      # 【它管什么】只管一件事：「过渡期未过审数据（PENDING）能不能被外部消费方读到」。
+      #   数据本身在库里一直存在，本开关**不删不改**任何行情数据。
+      #
+      # 【false = 闸门关闭（合规默认值，生产必须 false）】
+      #   · 外部消费方（TA / Dify / 其他系统）读行情时，**看不到**任何过渡期来源的数据；
+      #   · 读取这类来源会返回「不可用 / 未授权」，等同于该来源根本没有接入；
+      #   · 内部页面（复权/加权/过渡期总览）照常可看，因为那是运维自查用途；
+      #   · 一句话：false = 「内部能看、外部读不到」。
+      #
+      # 【true = 闸门打开（仅限内部联调期临时使用）】
+      #   · 只有同时出现在下面 allowed-sources 名单里的来源，才对**外部消费方**可见；
+      #     不在名单里的来源，即使 enabled=true 也依然读不到（两者是「与」的关系）；
+      #   · allowed-sources 为空 = 谁都不放行，enabled=true 也无效果；
+      #   · 一句话：true = 「名单内的未过审数据允许外发给联调对象」。
+      #
+      # 【常见误解，先排除】
+      #   ✗ 以为 enabled=true 会让数据“变得合规”——不会，它只是临时开门；
+      #   ✗ 以为改了本文件就一定生效——不会，命令行参数优先级更高（见文件顶部速查）；
+      #   ✗ 以为 false 会把数据删掉——不会，只影响读取可见性。
+      #
+      # 【谁来改、何时改】用户（业务负责人）决定；生产上线前必须是 false。
+      #   改完后按文件顶部「怎么验证改对了」的 3 步确认，不要只看本行文字。
+      # ---------------------------------------------------------------------
+      enabled: false
+      # 放行名单：写 quantpf_market_bar.source 的值。空名单 = 谁都不放行。
+      # 派生行形如 SINA#DERIVED，按基底来源 SINA 判定。
+      # 注意：本名单只在 enabled=true 时才有意义；enabled=false 时本名单被忽略。
+      allowed-sources:
+        - SINA
+      # 是否在响应 warnings 里追加 TRANSITIONAL_SOURCE 标签。
+      # 强烈建议保持 true——关掉等于让 TA 在不知情的情况下使用未过审数据。
+      append-warning: true

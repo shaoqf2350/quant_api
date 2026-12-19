@@ -69,6 +69,9 @@ spring:
     basename: i18n/messages
   profiles:
     active: @profiles.active@
+  # 过渡期免费数据源与TA联调放行开关集中在此文件（含详细注释）
+  config:
+    import: optional:classpath:application-marketdata.yml
   # 文件上传
   servlet:
     multipart:
@@ -151,6 +154,14 @@ mybatis-plus:
 
 # QuantPF 雪花主键生成器配置（业务表主键 pk_id 统一使用 Hutool Snowflake）
 quantpf:
+  # 临时多源采集模块（quantpf-news-collector，阶段1框架）：默认关闭，不改现有巨潮采集/TA接口
+  collector:
+    enabled: ${QPF_COLLECTOR_ENABLED:false}
+    dispatch-batch-size: 20
+    failure-threshold: 3
+    pause-probe-seconds: 1800
+    retry-backoff-ms: 500
+    max-backoff-ms: 30000
   snowflake:
     # 机器标识（0~31），多实例部署时每个实例唯一，可用环境变量覆盖
     worker-id: ${QUANTPF_SNOWFLAKE_WORKER_ID:1}
@@ -229,6 +240,53 @@ quantpf:
           symbols: ${QUANTPF_COLLECTOR_BACKFILL_SYMBOLS:}
           start: ${QUANTPF_COLLECTOR_BACKFILL_START:}
           end: ${QUANTPF_COLLECTOR_BACKFILL_END:}
+      # 巨潮单源公告试点（设计 §3.1 / §4.1）。三项开关互相独立，默认全关；
+      # 开关不是许可：真正的放行以 quantpf_research_message_source_policy 的四项用途为准。
+      cninfo:
+        pilot:
+          collect-enabled: ${QPF_CNINFO_COLLECT_ENABLED:false}
+          display-enabled: ${QPF_CNINFO_DISPLAY_ENABLED:false}
+          research-egress-enabled: ${QPF_CNINFO_RESEARCH_EGRESS_ENABLED:false}
+          # 试点标的：市场:6位代码，逗号分隔；为空即不采，禁止硬编码全市场
+          instruments: ${QPF_CNINFO_PILOT_INSTRUMENTS:}
+          lookback-days: ${QPF_CNINFO_LOOKBACK_DAYS:14}
+          window-days: ${QPF_CNINFO_WINDOW_DAYS:2}
+          page-size: 30
+          max-pages: 10
+          min-interval-millis: ${QPF_CNINFO_MIN_INTERVAL_MILLIS:1000}
+          connect-timeout-seconds: 5
+          request-timeout-seconds: 12
+        # 巨潮公告 PDF 本地私有归档（个人研究留证；每 2 小时一次）
+        pdf-archive:
+          enabled: ${QPF_CNINFO_PDF_ARCHIVE_ENABLED:true}
+          interval-ms: ${QPF_CNINFO_PDF_ARCHIVE_INTERVAL_MS:7200000}
+          initial-delay-ms: ${QPF_CNINFO_PDF_ARCHIVE_INITIAL_DELAY_MS:300000}
+          archive-dir: ${QPF_CNINFO_PDF_ARCHIVE_DIR:${user.home}/quant-private/cninfo-pdf}
+          python-executable: ${QPF_CNINFO_PDF_ARCHIVE_PYTHON:python}
+          lookback-days: ${QPF_CNINFO_PDF_ARCHIVE_LOOKBACK_DAYS:3}
+          max-items: ${QPF_CNINFO_PDF_ARCHIVE_MAX_ITEMS:20}
+          page-size: 30
+          min-interval-seconds: ${QPF_CNINFO_PDF_ARCHIVE_MIN_INTERVAL_SECONDS:3}
+          timeout-minutes: ${QPF_CNINFO_PDF_ARCHIVE_TIMEOUT_MINUTES:10}
+          lock-name: ${QPF_CNINFO_PDF_ARCHIVE_LOCK_NAME:cninfo-pdf-archive}
+          lock-lease-minutes: ${QPF_CNINFO_PDF_ARCHIVE_LOCK_LEASE_MINUTES:15}
+          instruments: ${QPF_CNINFO_PDF_ARCHIVE_INSTRUMENTS:}
+    # 研讨取数短期凭证（设计 §4.3）。密钥只走环境变量；未配置时一律拒绝签发与校验。
+    context:
+      secret: ${QPF_RESEARCH_CONTEXT_SECRET:}
+      audience: quantpf-agent-data
+      # 凭证有效期：默认 6 小时（2026-12-15 由 30 分钟调整，覆盖“1 批执行 + 10 批排队”）
+      ttl-minutes: ${QPF_RESEARCH_CONTEXT_TTL_MINUTES:360}
+      # 按 PCode 同绑定续签（门禁2 §6）：默认关闭；24h ≤3 次，新签发即作废旧 jti
+      renew-enabled: ${QPF_RESEARCH_CONTEXT_RENEW_ENABLED:false}
+      # 环境固定凭证（2026-12-17 简化鉴权）：TEST/PROD 各一张，值从环境变量注入后长期不变；
+      # fixed-environment 指定本部署环境，只接受该环境对应的那张固定凭证。固定凭证不绑定 asOf、不设过期，
+      # 用于联调/试运行；动态签发 + 续签仍保留（真实任务派发用）。
+      fixed-token-test: ${QPF_RESEARCH_CONTEXT_FIXED_TOKEN_TEST:}
+      fixed-token-prod: ${QPF_RESEARCH_CONTEXT_FIXED_TOKEN_PROD:}
+      fixed-environment: ${QPF_RESEARCH_CONTEXT_FIXED_ENV:TEST}
+      fixed-p-code: ${QPF_RESEARCH_CONTEXT_FIXED_PCODE:STATIC-TA-PILOT}
+      fixed-grant-id: ${QPF_RESEARCH_CONTEXT_FIXED_GRANT_ID:STATIC-TA-PILOT}
     # TA-1 批次派发（阶段 2）。默认关闭：关闭时不装配网关/worker，dispatch 走既有按 subject 分支。
     seminar:
       # 旧 Dify 回调入口（与 TA PS-2 共用同一 path，两者只能开一个）

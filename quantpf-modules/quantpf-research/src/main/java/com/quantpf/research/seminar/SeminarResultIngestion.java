@@ -95,7 +95,7 @@ public class SeminarResultIngestion {
                 """, Integer.class, current.task());
             if (remaining != null && remaining == 0 && expectedReports == executionCount && reportCoverage == expectedReports) one(jdbc.update("""
                 UPDATE quantpf_research_seminar_task SET status='FINISHED',outcome='SUCCESS',finished_at=UTC_TIMESTAMP(3),row_version=row_version+1,update_time=UTC_TIMESTAMP(3)
-                WHERE pk_id=? AND status='DISCUSSING' AND del_flag=0
+                WHERE pk_id=? AND status IN ('DISCUSSING','PENDING') AND del_flag=0
                 """, current.task()));
             one(jdbc.update("""
                 UPDATE quantpf_research_integration_inbox SET status='SENT',processed_at=UTC_TIMESTAMP(3),processing_result='APPLIED',

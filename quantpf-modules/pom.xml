@@ -22,6 +22,7 @@
         <module>quantpf-domain</module>
         <module>quantpf-marketdata</module>
         <module>quantpf-research</module>
+        <module>quantpf-news-collector</module>
         <module>quantpf-strategy</module>
         <module>quantpf-risk</module>
         <module>quantpf-finance</module>

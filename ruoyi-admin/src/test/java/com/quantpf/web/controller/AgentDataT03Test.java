@@ -96,12 +96,9 @@ class AgentDataT03Test {
         ProviderSlice empty = provider.load(emptyRequest);
         assertEquals("NOT_READY", empty.dataStatus());
         assertFalse(empty.missing().isEmpty());
-        @SuppressWarnings("unchecked")
-        Map<String, Object> emptyData = (Map<String, Object>) empty.data();
-        assertEquals(java.util.Set.of("benchmark", "sector", "symbolReturns", "excessReturns", "breadth",
-            "volatility"), emptyData.keySet());
-        assertNull(emptyData.get("benchmark"));
-        System.out.println("EVIDENCE-T03-3 EMPTY=NOT_READY KEYS=6");
+        // §5.10.0.1 铁律：NOT_READY 的 data 必须为 null，不是“键位齐全的空壳”。
+        assertNull(empty.data());
+        System.out.println("EVIDENCE-T03-3 EMPTY=NOT_READY DATA=null");
 
         long pk = new Snowflake(13, 7).nextId();
         String benchCode = "T" + Long.toString(pk).substring(Long.toString(pk).length() - 6);

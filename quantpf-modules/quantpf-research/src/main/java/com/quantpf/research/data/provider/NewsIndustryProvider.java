@@ -9,7 +9,7 @@ import java.util.List;
 
 /** D8 news.industry table-template provider (design 5.6.6): config only, no SQL. */
 @Component
-public class NewsIndustryProvider extends AbstractTableDatasetProvider {
+public class NewsIndustryProvider extends SafeLegacyNewsProvider {
 
     /** Empty constructor for reflection-based tests. */
     public NewsIndustryProvider() {

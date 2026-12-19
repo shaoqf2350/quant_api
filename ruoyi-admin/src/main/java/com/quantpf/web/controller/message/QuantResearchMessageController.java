@@ -35,6 +35,9 @@ import java.util.Map;
 public class QuantResearchMessageController {
     static final String PREFIX = "quant:research:message:";
     private final ResearchMessageService messages;
+    private final com.quantpf.research.context.ResearchContextCredentialService credentials;
+    private final com.quantpf.research.message.cninfo.CninfoPilotProperties pilot;
+    private final org.springframework.core.env.Environment springEnvironment;
     private final ResearchMessageOss oss;
 
     @SaCheckPermission(PREFIX + "list")
@@ -88,6 +91,35 @@ public class QuantResearchMessageController {
     @PostMapping("/{id}/delete")
     public R<Receipt> delete(@PathVariable String id, @Valid @RequestBody Command command) { return R.ok(messages.delete(id(id), command)); }
 
+    /** 联调专用：管理员手动签发研讨取数凭证（默认关闭；仅 egress 开关打开且密钥已配置时可用）。 */
+    @cn.dev33.satoken.annotation.SaCheckPermission(PREFIX + "edit")
+    @org.springframework.web.bind.annotation.PostMapping("/seminar-context")
+    public R<java.util.Map<String, Object>> issueSeminarContext(
+            @org.springframework.web.bind.annotation.RequestBody IssueContextRequest body) {
+        if (pilot == null || !pilot.isResearchEgressEnabled()) {
+            throw new org.dromara.common.core.exception.ServiceException(
+                "研究外发开关关闭，不能签发凭证", 40911);
+        }
+        if (!credentials.enabled()) {
+            throw new org.dromara.common.core.exception.ServiceException(
+                "凭证密钥未配置（QPF_RESEARCH_CONTEXT_SECRET）", 40912);
+        }
+        var issued = credentials.issue(body.pCode(), body.grantId(),
+            body.environment() == null
+                ? springEnvironment.getProperty("quantpf.research.seminar.gateway.environment", "TEST")
+                : body.environment(),
+            body.asOf(), body.analysisDate());
+        return R.ok(java.util.Map.of(
+            "header", com.quantpf.research.data.spi.ResearchContext.HEADER,
+            "token", issued.token(),
+            "expiresAt", issued.expiresAt().toString(),
+            "tokenLength", issued.token().length()));
+    }
+
+    /** 手动签发入参。 */
+    public record IssueContextRequest(String pCode, String grantId, String environment,
+                                      String asOf, String analysisDate) {
+    }
     @SaCheckPermission(PREFIX + "view")
     @GetMapping("/{id}/versions")
     public R<PageResult<Version>> versions(@PathVariable String id, @RequestParam(defaultValue = "1") int pageNum,

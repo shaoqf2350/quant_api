@@ -116,10 +116,21 @@ public class TaSeminarIngestion {
         boolean terminal = List.of("DONE", "PARTIAL_FAILED", "FAILED", "CANCELLED", "TIMED_OUT")
             .contains(batch.status());
         long lastSequence = subject.lastEventSequence() == null ? 0L : subject.lastEventSequence();
+        // 闸门 1（批次内作用域）：与 TA 的 (PCode,TASCode) 作用域对齐。
+        // 注意不能只用 subject.last_event_sequence —— 它挂在 (task_id,tas_code) 上、跨批次不重置，
+        // 会把"新批次（新 PCode）复用同一 TASCode、seq 从 1 起"的合法首事件误判为过期。
+        long batchLast = maxAppliedSequence(batchId, tasCode);
+        if (event.eventSequence() <= batchLast) {
+            LOG.info("PS-2 批次内序号过期：batchId={}，tasCode={}，seq={} <= batchLast={}", batchId, tasCode,
+                event.eventSequence(), batchLast);
+            finalizeApplied(inboxId, "IGNORED_STALE", null);
+            return new Outcome("IGNORED_STALE", null, lastSequence, false);
+        }
+        // 闸门 2（终态严格水位）：批次已终态时，用跨 attempt 的 subject 水位再兜一层。
         if (terminal && event.eventSequence() <= lastSequence) {
-            LOG.info("PS-2 迟到事件：batchId={}，tasCode={}，seq={} <= last={}", batchId, tasCode,
+            LOG.info("PS-2 迟到事件（终态水位）：batchId={}，tasCode={}，seq={} <= last={}", batchId, tasCode,
                 event.eventSequence(), lastSequence);
-            finalizeApplied(inboxId, "IGNORED_STALE");
+            finalizeApplied(inboxId, "IGNORED_STALE", null);
             return new Outcome("IGNORED_STALE", null, lastSequence, false);
         }
 
@@ -134,6 +145,7 @@ public class TaSeminarIngestion {
             batch.taskId(), tasCode);
 
         Long artifactId = null;
+        String failureRemark = null;
         if ("DONE".equals(event.status())) {
             if (Boolean.TRUE.equals(event.reportPending())) {
                 artifactId = ensurePlaceholder(batch, tasCode, (LocalDateTime) row.get("received_at"));
@@ -141,14 +153,21 @@ public class TaSeminarIngestion {
                 requireReport(batchId, tasCode, event.report());
             }
         } else {
-            String category = event.failureReason() == null ? "UNKNOWN" : event.failureReason().category();
+            TaSeminarEvent.Failure failure = event.failureReason();
+            String category = failure == null ? "UNKNOWN" : failure.category();
             jdbc.update("UPDATE quantpf_research_seminar_ta_batch SET error_code=?,update_time=UTC_TIMESTAMP(3) "
                 + "WHERE pk_id=?", category, batchId);
+            // FAILED 的可读原因此前只存在于 inbox.body 原始 JSON 里，页面/对账看不到。
+            // 落到该事件自己的 inbox 行 remark（该列无其它写入方），不污染业务列、不需要 DDL。
+            failureRemark = "TA_FAILURE " + category + " | " + (failure == null ? "" : failure.message());
         }
 
         boolean wrote = rollupBatch(batchId, batch.taskId());
+        // 状态兜底（详设《TA回写状态自愈与回填口径》§5.1）：直回调/回调先行场景自动推进任务状态
+        // （补直回调快照 → PREPARING→DISCUSSING → 全覆盖收口 DISCUSSING→PENDING），全部 CAS 幂等、不回退终态。
+        promoteTaskState(batchId, batch.taskId());
         long newSequence = event.eventSequence() > lastSequence ? event.eventSequence() : lastSequence;
-        finalizeApplied(inboxId, "APPLIED");
+        finalizeApplied(inboxId, "APPLIED", failureRemark);
         LOG.info("PS-2 摄取完成：inboxId={}，batchId={}，tasCode={}，seq={}，outcome=APPLIED，artifactId={}，"
                 + "lastSequence={}，batchStatusWrite={}", inboxId, batchId, tasCode, event.eventSequence(), artifactId,
             newSequence, wrote);
@@ -156,11 +175,37 @@ public class TaSeminarIngestion {
     }
 
     private void finalizeApplied(long inboxId, String processingResult) {
+        finalizeApplied(inboxId, processingResult, null);
+    }
+
+    /**
+     * 收口一条 inbox 事件。
+     *
+     * @param remark 可选的业务备注（当前仅用于 FAILED 原因）；为 null 时保留原值，绝不覆盖已有备注。
+     */
+    private void finalizeApplied(long inboxId, String processingResult, String remark) {
         jdbc.update("""
             UPDATE quantpf_research_integration_inbox SET status='SENT',processed_at=UTC_TIMESTAMP(3),
-                processing_result=?,lease_owner=NULL,lease_until=NULL,next_retry_at=NULL,update_time=UTC_TIMESTAMP(3)
+                processing_result=?,remark=COALESCE(?,remark),
+                lease_owner=NULL,lease_until=NULL,next_retry_at=NULL,update_time=UTC_TIMESTAMP(3)
             WHERE pk_id=?
-            """, processingResult, inboxId);
+            """, processingResult, truncate(remark, 500), inboxId);
+    }
+
+    /** 同一批次 + 标的已处理事件的最大序号（与 TA 的 (PCode,TASCode) 作用域对齐）。 */
+    private long maxAppliedSequence(long batchId, String tasCode) {
+        Long max = jdbc.queryForObject("""
+            SELECT COALESCE(MAX(event_sequence),0) FROM quantpf_research_integration_inbox
+            WHERE ta_batch_id=? AND tas_code=? AND status='SENT' AND processing_result='APPLIED'
+            """, Long.class, batchId, tasCode);
+        return max == null ? 0L : max;
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() > max ? value.substring(0, max) : value;
     }
 
     /** 建 PENDING_UPLOAD 占位行（已有任意 REPORT 行则跳过）。 */
@@ -237,22 +282,31 @@ public class TaSeminarIngestion {
                 update_time=UTC_TIMESTAMP(3) WHERE pk_id=?
             """, target, batchId);
         if ("DONE".equals(target)) {
-            maybePromoteTask(batchId, taskId);
+            // 失败事件写入的 error_code 不能在批次恢复为 DONE 后残留（否则出现"成功批次带错误码"）。
+            // PARTIAL_FAILED / FAILED 保留错误码，供对账查看。
+            jdbc.update("""
+                UPDATE quantpf_research_seminar_ta_batch SET error_code=NULL,update_time=UTC_TIMESTAMP(3)
+                WHERE pk_id=? AND error_code IS NOT NULL
+                """, batchId);
+            // 任务状态推进统一收口到 promoteTaskState（ingest 的 APPLIED 末尾），此处不再单独调用
         }
         return true;
     }
 
     /**
-     * DISCUSSING→PENDING：按 subject 全覆盖判定（不是「所有 artifact 都 PASSED」）。
+     * DISCUSSING→PENDING：按「需回写标的」全覆盖判定（不是「所有 artifact 都 PASSED」）。
      *
-     * <p>改 status 前已核对 {@code ck_rst_pending}/{@code ck_rst_discussing}：
-     * 只需 {@code preparation_status='READY'}、{@code discussion_started_at} 非空，
+     * <p>口径（详设 §4-2/§4-3）：需回写 = {@code tas_code} 非空且未作废；完成 = {@code ta_status='DONE'}
+     * 且存在 REPORT+AVAILABLE+PASSED 产物；作废 = {@code ta_status IN ('FAILED','TIMED_OUT')}（与
+     * {@code rollupBatch} 失败分类一致）不阻塞收口。改 status 前已核对 {@code ck_rst_pending}：
+     * 自愈步骤已保证 {@code preparation_status='READY'}、{@code discussion_started_at} 非空，
      * 且 {@code outcome/finished_at/archived_at} 为空 —— 本更新不触碰这些列。</p>
      */
     private void maybePromoteTask(long batchId, long taskId) {
         Long unsatisfied = jdbc.queryForObject("""
             SELECT COUNT(*) FROM quantpf_research_seminar_subject s
-            WHERE s.task_id=?
+            WHERE s.task_id=? AND s.tas_code IS NOT NULL
+              AND s.ta_status NOT IN ('FAILED','TIMED_OUT')
               AND NOT (s.ta_status='DONE' AND EXISTS (
                   SELECT 1 FROM quantpf_research_seminar_artifact a
                   WHERE a.ta_batch_id=? AND a.tas_code=s.tas_code AND a.kind='REPORT'
@@ -264,6 +318,59 @@ public class TaSeminarIngestion {
                 WHERE pk_id=? AND status='DISCUSSING' AND del_flag=0
                 """, taskId);
         }
+    }
+
+    /**
+     * 状态兜底入口（详设 §5.1）：补直回调快照 → PREPARING→DISCUSSING → 全覆盖收口 DISCUSSING→PENDING。
+     * <p>三步全部 CAS 幂等：自愈仅作用于 PREPARING、收口仅作用于 DISCUSSING，已 FINISHED/ARCHIVED 不回退。</p>
+     */
+    private void promoteTaskState(long batchId, long taskId) {
+        ensureDirectSnapshot(taskId);
+        jdbc.update("""
+            UPDATE quantpf_research_seminar_task SET status='DISCUSSING',preparation_status='READY',
+                preparation_started_at=COALESCE(preparation_started_at,UTC_TIMESTAMP(3)),
+                preparation_finished_at=COALESCE(preparation_finished_at,UTC_TIMESTAMP(3)),
+                discussion_started_at=COALESCE(discussion_started_at,UTC_TIMESTAMP(3)),
+                row_version=row_version+1,update_time=UTC_TIMESTAMP(3)
+            WHERE pk_id=? AND status='PREPARING' AND del_flag=0 AND current_snapshot_id IS NOT NULL
+            """, taskId);
+        maybePromoteTask(batchId, taskId);
+    }
+
+    /**
+     * 直回调快照补录（详设 §5.1-1）：TA 直回调任务缺执行快照时，以任务冻结输入如实补录一条快照
+     * （{@code remark='ta-direct-callback-snapshot'}，可审计可清理），使状态推进满足 {@code ck_rst_ready}。
+     */
+    private void ensureDirectSnapshot(long taskId) {
+        Long snapshotId = jdbc.queryForObject("""
+            SELECT current_snapshot_id FROM quantpf_research_seminar_task WHERE pk_id=?
+            """, Long.class, taskId);
+        if (snapshotId != null) {
+            return;
+        }
+        long newSnapshotId = ids.nextId();
+        long snapshotNo = jdbc.queryForObject("""
+            SELECT COALESCE(MAX(snapshot_no),0)+1 FROM quantpf_research_seminar_snapshot WHERE task_id=?
+            """, Long.class, taskId);
+        int inserted = jdbc.update("""
+            INSERT INTO quantpf_research_seminar_snapshot
+                (pk_id,task_id,snapshot_no,schema_version,input_manifest,input_hash,manifest_hash,as_of,expires_at,
+                 authorization_snapshot,missing_items,create_time,update_time,remark)
+            SELECT ?,t.pk_id,?,'ta-direct-callback-v1',t.draft_input,t.frozen_input_hash,t.frozen_input_hash,
+                UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 30 DAY,
+                CAST('{}' AS JSON),CAST('[]' AS JSON),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),'ta-direct-callback-snapshot'
+            FROM quantpf_research_seminar_task t
+            WHERE t.pk_id=? AND t.frozen_input_hash IS NOT NULL
+            """, newSnapshotId, snapshotNo, taskId);
+        if (inserted == 0) {
+            LOG.warn("任务缺执行快照且无冻结输入哈希，无法补录直回调快照：taskId={}", taskId);
+            return;
+        }
+        jdbc.update("""
+            UPDATE quantpf_research_seminar_task SET current_snapshot_id=?,update_time=UTC_TIMESTAMP(3)
+            WHERE pk_id=? AND current_snapshot_id IS NULL
+            """, newSnapshotId, taskId);
+        LOG.warn("直回调补录执行快照（详设 §5.1-1）：taskId={}，snapshotId={}，snapshotNo={}", taskId, newSnapshotId, snapshotNo);
     }
 
     private Batch batch(long batchId) {

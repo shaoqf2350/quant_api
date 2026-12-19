@@ -30,8 +30,14 @@ public class InstrumentEntity implements Serializable {
     /** 标的代码 */
     private String instrumentCode;
 
-    /** 品种类型（STOCK/FUTURE） */
+    /** 品种类型（STOCK/FUTURE/SPOT/FOREX/FUND/OPTION/BOND/INDEX/CRYPTO/OTHER，V1_38_0 起扩展） */
     private String productType;
+
+    /** 内部市场码（CN_STOCK/US_STOCK/CN_FUTURES/FOREX/…，V1_38_0 起，可空） */
+    private String marketCode;
+
+    /** 资产类别（STOCK/FUTURES/OPTION/FUND/BOND/FOREX/CRYPTO/SPOT/INDEX/OTHER，V1_38_0 起，可空） */
+    private String assetClass;
 
     /** 交易所代码 */
     private String exchangeCode;

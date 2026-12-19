@@ -53,7 +53,7 @@ class AgentDataV1DatasetControllerTest {
             .thenReturn(List.of());
         when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
         return new AgentDataV1DatasetController(new AgentDataQueryService(new DatasetProviderRegistry(beans)),
-            new AgentDataAuditService(jdbc), new IntegrationErrorWriter(), jdbc);
+            new AgentDataAuditService(jdbc), new IntegrationErrorWriter(), jdbc, new com.quantpf.research.context.ResearchContextCredentialService("", "quantpf-agent-data", 30));
     }
 
     private static MockHttpServletRequest signed() {

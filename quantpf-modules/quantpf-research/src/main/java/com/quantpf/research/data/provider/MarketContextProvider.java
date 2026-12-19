@@ -167,10 +167,12 @@ public class MarketContextProvider implements AgentDatasetProvider {
             && maxDrawdown250d == null;
         List<MissingItem> items = new ArrayList<>();
         for (Map<String, Object> m : missing) {
-            items.add(new MissingItem("market.context", String.valueOf(m.get("reason"))));
+            items.add(MissingItem.of("market.context", String.valueOf(m.get("key")),
+                MissingReasonCode.EMPTY, String.valueOf(m.get("reason"))));
         }
-        return new ProviderSlice(allNull ? "NOT_READY" : "PARTIAL", data, new SourceInfo(null, "tushare"),
-            items, List.of(), Instant.now());
+        // NOT_READY 必须 data=null（D09 棘轮）：否则 probe=NOT_READY 与 load 非空脱节。
+        return new ProviderSlice(allNull ? "NOT_READY" : "PARTIAL", allNull ? null : data,
+            new SourceInfo(null, "tushare"), items, List.of(), Instant.now());
     }
 
     private String resolveBenchmark(AgentDataRequest request) {

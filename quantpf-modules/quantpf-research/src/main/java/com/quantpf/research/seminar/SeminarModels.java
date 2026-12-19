@@ -12,7 +12,7 @@ import java.util.List;
 public final class SeminarModels {
     private SeminarModels() {}
 
-    public enum Status { DRAFT, PREPARING, DISCUSSING, FINISHED, ARCHIVED }
+    public enum Status { DRAFT, PREPARING, DISCUSSING, PENDING, FINISHED, ARCHIVED }
     public enum Market { CN_STOCK, US_STOCK, CN_FUTURES, GLOBAL_FUTURES, FOREX, GOLD, ETF }
     public enum SelectionMode { SYMBOLS, SCREENING }
     public enum Period { SHORT, MEDIUM, LONG }
@@ -31,9 +31,9 @@ public final class SeminarModels {
     public record MessageRef(@NotBlank @Size(max = 19) String messageId, Integer versionNo) {}
     public record Options(Integer maxSubjects, Integer maxRounds) {}
 
-    public record Summary(String id, String code, String ownerId, String dataScope, String title, String status,
+    public record Summary(String id, String code, String pcode, String tasCodes, String ownerId, String dataScope, String title, String status,
                           String preparationStatus, String outcome, String researchPeriod, String profile,
-                          long rowVersion, boolean deleted, Instant createTime, Instant updateTime) {}
+                          long rowVersion, boolean deleted, Instant createTime, Instant updateTime, long taPushed, long taWritten, long taFailed, long taReportDone) {}
     public record Detail(@JsonUnwrapped Summary summary, Input input, String frozenInputHash,
                          String currentSnapshotId, Instant submittedAt, Instant preparationStartedAt,
                          Instant preparationFinishedAt, Instant finishedAt, Instant archivedAt,
@@ -58,6 +58,6 @@ public final class SeminarModels {
                             String errorCode) {}
     public record Artifact(String id, String executionId, String kind, String externalReportId, String artifactVersion,
                            String state, String validationState, String briefMessageId,
-                           Instant receivedAt, Instant availableAt, String humanReviewState) {}
+                           Instant receivedAt, Instant availableAt, String humanReviewState, String tasCode) {}
     public record ArtifactReview(String decision, String reason) {}
 }

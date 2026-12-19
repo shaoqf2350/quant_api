@@ -1,0 +1,18 @@
+{
+  "update_date": "20261218 14:03:01",
+  "report_date": "20261218",
+  "o_curinstrument": [
+    {
+      "PRODUCTNAME": "铜",
+      "DELIVERYMONTH": "2701",
+      "OPENPRICE": 93020,
+      "HIGHESTPRICE": 93860,
+      "LOWESTPRICE": 92680,
+      "CLOSEPRICE": "",
+      "SETTLEMENTPRICE": "",
+      "VOLUME": 70181,
+      "OPENINTEREST": 155877,
+      "TURNOVER": 3269167.945
+    }
+  ]
+}

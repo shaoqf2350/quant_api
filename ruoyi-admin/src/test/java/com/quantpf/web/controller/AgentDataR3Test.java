@@ -8,6 +8,8 @@ import com.quantpf.domain.persistence.mapper.MarketBarMapper;
 import com.quantpf.research.data.provider.MarketBarsProvider;
 import com.quantpf.research.data.provider.MarketCalendarProvider;
 import com.quantpf.research.data.provider.MarketSnapshotProvider;
+import com.quantpf.research.data.release.TransitionalReleaseProperties;
+import com.quantpf.research.data.release.TransitionalReleaseService;
 import com.quantpf.research.data.spi.AgentDataRequest;
 import com.quantpf.research.data.spi.ProbeContext;
 import com.quantpf.research.data.spi.ProviderSlice;
@@ -79,7 +81,7 @@ class AgentDataR3Test {
                 jdbc.update("""
                     INSERT INTO quantpf_calendar_def(pk_id,calendar_code,calendar_name,market_type,timezone,status,
                         create_time,update_time)
-                    VALUES (?, 'CN_A_SHARE','A股日历','A_SHARE','Asia/Shanghai','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+                    VALUES (?, 'CN_A_SHARE','A股日历','STOCK','Asia/Shanghai','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
                     """, def);
             }
             jdbc.update("""
@@ -166,6 +168,8 @@ class AgentDataR3Test {
             DataSource dataSource = ds();
             context.registerBean(DataSource.class, () -> dataSource);
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(dataSource));
+            context.registerBean(TransitionalReleaseProperties.class, TransitionalReleaseProperties::new);
+            context.registerBean(TransitionalReleaseService.class);
             context.registerBean(MarketBarsProvider.class);
             context.registerBean(MarketSnapshotProvider.class);
             context.registerBean(MarketCalendarProvider.class);

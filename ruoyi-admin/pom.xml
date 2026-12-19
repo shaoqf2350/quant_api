@@ -130,6 +130,11 @@
         </dependency>
         <dependency>
             <groupId>com.quantpf</groupId>
+            <artifactId>quantpf-news-collector</artifactId>
+            <version>${revision}</version>
+        </dependency>
+                <dependency>
+            <groupId>com.quantpf</groupId>
             <artifactId>quantpf-execution</artifactId>
             <version>${revision}</version>
         </dependency>

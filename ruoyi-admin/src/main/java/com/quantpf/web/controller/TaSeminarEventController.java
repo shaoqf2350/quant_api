@@ -66,7 +66,7 @@ public class TaSeminarEventController {
         String headerRequestId = request.getHeader("X-Request-Id");
         if (!(request.getAttribute(TaSeminarEventFilterConfig.RAW_BYTES) instanceof byte[] raw)) {
             LOG.warn("PS-2 入口缺少报文缓存：requestId={}", headerRequestId);
-            return errors.write(503, "UNAVAILABLE", "服务暂不可用", true, headerRequestId);
+            return errors.write(503, "INBOX_STORAGE_UNAVAILABLE", "入站报文缓存缺失（网关/过滤器未就绪），请重试", true, headerRequestId);
         }
         IntegrationHmacService.Verified verified;
         try {
@@ -74,7 +74,7 @@ public class TaSeminarEventController {
         } catch (IntegrationAuthException ex) {
             LOG.warn("PS-2 验签失败：internalCode={}，requestId={}，path={}，bytes={}", ex.code(), headerRequestId,
                 request.getRequestURI(), raw.length);
-            return errors.write(401, "UNAUTHORIZED", "未授权", false, headerRequestId);
+            return errors.write(401, "UNAUTHORIZED", authMessage(ex.code()), false, headerRequestId);
         }
         String requestId = headerRequestId == null || headerRequestId.isBlank()
             ? "evt-" + String.format("%016x", ThreadLocalRandom.current().nextLong())
@@ -100,6 +100,13 @@ public class TaSeminarEventController {
         Map<String, String> receipt;
         try {
             receipt = inbox.receive(caller, event);
+            // R37：草稿态任务的回传属于「调用方状态错」，与 PS-1 对齐直接 409 失败，让 TA 立刻停手转人工
+            if ("TASK_NOT_SUBMITTED".equals(receipt.get("reason"))) {
+                LOG.warn("PS-2 拒绝草稿任务回传：eventId={}，requestId={}，receiptId={}", event.eventId(), requestId,
+                    receipt.get("receiptId"));
+                return errors.write(409, "TASK_NOT_SUBMITTED",
+                    "任务仍为草稿态（未提交），不能接收 TA 的结果回传；请先在系统内提交该任务后再推送", false, requestId);
+            }
         } catch (org.dromara.common.core.exception.ServiceException ex) {
             if (Integer.valueOf(409).equals(ex.getCode())) {
                 LOG.warn("PS-2 内容冲突：eventId={}，requestId={}", event.eventId(), requestId);
@@ -107,16 +114,22 @@ public class TaSeminarEventController {
                     requestId);
             }
             LOG.warn("PS-2 入站回执失败：eventId={}，code={}，requestId={}", event.eventId(), ex.getCode(), requestId);
-            return errors.write(503, "UNAVAILABLE", "服务暂不可用", true, requestId);
+            return errors.write(503, "QUEUE_UNAVAILABLE", "入站队列/派发暂不可用（code=" + ex.getCode() + "），请重试", true, requestId);
         } catch (org.springframework.dao.DataAccessException ex) {
             LOG.warn("PS-2 入站回执存储不可用：{}，eventId={}，requestId={}", ex.getClass().getSimpleName(),
                 event.eventId(), requestId);
-            return errors.write(503, "UNAVAILABLE", "服务暂不可用", true, requestId);
+            return errors.write(503, "INBOX_STORAGE_UNAVAILABLE", "入站存储暂不可用（" + ex.getClass().getSimpleName() + "），请重试", true, requestId);
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("ok", true);
+        // 成功回执显式透出 requestId：此前 TA 只能按 receiptId 反查（追加字段，向后兼容）
+        body.put("requestId", requestId);
         body.put("receiptId", receipt.get("receiptId"));
         body.put("status", receipt.get("status"));
+        if (receipt.get("reason") != null) {
+            // R36：被隔离时把具体原因回给 TA（如 TASK_NOT_SUBMITTED / TASK_ARCHIVED / UNKNOWN_SUBJECT）
+            body.put("reason", receipt.get("reason"));
+        }
         LOG.info("PS-2 出口：status={}，receiptId={}，eventId={}，requestId={}，durationMs={}", receipt.get("status"),
             receipt.get("receiptId"), event.eventId(), requestId, (System.nanoTime() - start) / 1_000_000);
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(body);
@@ -141,5 +154,22 @@ public class TaSeminarEventController {
     private static String header(HttpServletRequest request, String name) {
         String value = request.getHeader(name);
         return value == null ? "" : value;
+    }
+
+    /**
+     * 鉴权失败的具体原因（R35）：契约码仍为 UNAUTHORIZED（不改 TA 侧分支），
+     * 但 message 必须说清是时钟、签名、nonce 还是 keyId 的问题；只回事实，不回签名值与 secret。
+     *
+     * @param internalCode 内部错误码（AUTH_*）
+     * @return 面向 TA 的原因文案
+     */
+    private static String authMessage(String internalCode) {
+        return switch (internalCode == null ? "" : internalCode) {
+            case "AUTH_TIMESTAMP_INVALID" -> "签名时间戳缺失或超出 ±5 分钟（请校准 NTP）";
+            case "AUTH_SIGNATURE_INVALID" -> "签名不匹配（请核对五段原文：METHOD/路径/时间戳/nonce/body 哈希）";
+            case "AUTH_NONCE_REPLAY" -> "nonce 重放（同一 nonce 只能使用一次）";
+            case "AUTH_KEY_UNKNOWN" -> "X-Key-Id 未注册或不属于本作用域（或该 key 的 secret 未注入）";
+            default -> "未通过集成鉴权（internalCode=" + (internalCode == null ? "null" : internalCode) + "）";
+        };
     }
 }

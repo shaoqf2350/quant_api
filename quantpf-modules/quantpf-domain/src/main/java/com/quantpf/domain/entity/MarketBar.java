@@ -74,4 +74,22 @@ public class MarketBar implements Serializable {
     /** 复权标志（V1_39_0 新增列 adjust_flag）。 */
     @com.baomidou.mybatisplus.annotation.TableField("adjust_flag")
     private String adjustFlag;
+
+    /** 持仓量（V1_39_0 新增列 open_interest；期货专用，股票为空）。 */
+    @com.baomidou.mybatisplus.annotation.TableField("open_interest")
+    private BigDecimal openInterest;
+
+    /** 结算价（V1_39_0 新增列 settlement_price；期货专用，股票为空）。 */
+    @com.baomidou.mybatisplus.annotation.TableField("settlement_price")
+    private BigDecimal settlementPrice;
+
+    /**
+     * 点时版本（库里既有列 pit_version，本实体此前未映射）。
+     *
+     * <p>D1 provider 用该列识别 {@code SYNTH-} 前缀的占位行；
+     * 加权派生行写入 {@code weighted-oi-v1}，周/月派生行写入 {@code ohlcv-calendar-v1}，
+     * 从而「原生 / 合成 / 派生」三类数据在库内可机器区分。</p>
+     */
+    @com.baomidou.mybatisplus.annotation.TableField("pit_version")
+    private String pitVersion;
 }

@@ -9,7 +9,7 @@ import java.util.List;
 
 /** D9 news.market table-template provider (design 5.6.6): config only, no SQL. */
 @Component
-public class NewsMarketProvider extends AbstractTableDatasetProvider {
+public class NewsMarketProvider extends SafeLegacyNewsProvider {
 
     /** Empty constructor for reflection-based tests. */
     public NewsMarketProvider() {

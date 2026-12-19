@@ -48,9 +48,14 @@ public class IntegrationErrorWriter {
      */
     public ResponseEntity<Map<String, Object>> write(int status, String schemaVersion, String code, String message,
                                                      boolean retryable, String requestId) {
+        // R35 契约守卫：失败必须给 TA 具体原因；空/空白 message 属于实现缺陷，直接暴露而不是悄悄回 200
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException("失败响应的 message 不得为空（契约 §4.9）");
+        }
+        String safeMessage = message.length() > 200 ? message.substring(0, 200) : message;
         Map<String, Object> error = new LinkedHashMap<>();
         error.put("code", code);
-        error.put("message", message);
+        error.put("message", safeMessage);
         error.put("retryable", retryable);
         error.put("requestId", requestId);
         Map<String, Object> body = new LinkedHashMap<>();
